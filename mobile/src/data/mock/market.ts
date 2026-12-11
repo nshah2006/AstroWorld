@@ -1,15 +1,4 @@
-// Mock marketplace data from the Figma design. Swap for a real query when the backend lands.
-export type Listing = {
-  id: number;
-  title: string;
-  price: number;
-  condition: string;
-  distance: string;
-  category: string;
-  image: string;
-  seller: string;
-  initials: string;
-};
+import type { Conversation, Listing } from "../types";
 
 export const CATEGORIES = ["Telescopes", "Mounts", "Eyepieces", "Cameras", "Accessories"];
 
@@ -83,4 +72,13 @@ export const LISTINGS: Listing[] = [
     seller: "Eli Torres",
     initials: "ET",
   },
+];
+
+export const PINNED_LISTING_IMAGE =
+  "https://images.unsplash.com/photo-1509330763532-3d47d138ec25?crop=entropy&cs=tinysrgb&fit=crop&fm=jpg&h=400&q=82&w=600";
+
+export const CONVERSATIONS: Conversation[] = [
+  { initials: "NK", name: "Noah Kim", item: "Orion SkyQuest XT8", preview: "Yes, the base moves smoothly.", time: "4m", unread: true },
+  { initials: "AR", name: "Amelia Reyes", item: "Advanced VX Mount", preview: "I can meet Saturday afternoon.", time: "2h", unread: false },
+  { initials: "JM", name: "June Malik", item: "13mm Nagler", preview: "Thanks for the offer.", time: "Yesterday", unread: false },
 ];

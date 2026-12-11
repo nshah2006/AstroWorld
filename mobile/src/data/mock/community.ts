@@ -1,22 +1,4 @@
-// Mock community data from the Figma design. Swap for real queries when the backend lands.
-export type Post = {
-  id: number;
-  initials: string;
-  name: string;
-  location: string;
-  object: string;
-  gear: string;
-  time: string;
-  image: string;
-  imageAlt: string;
-  caption: string;
-  likes: number;
-  comments: number;
-  saved: boolean;
-  following: boolean;
-  region: string;
-  photoType: string;
-};
+import type { Post, Reply } from "../types";
 
 const unsplash = (id: string) =>
   `https://images.unsplash.com/photo-${id}?crop=entropy&cs=tinysrgb&fit=crop&fm=jpg&h=900&q=82&w=1080`;
@@ -107,7 +89,7 @@ export const POSTS: Post[] = [
   },
 ];
 
-export const REPLIES = [
+export const REPLIES: Reply[] = [
   { id: 1, initials: "NK", name: "Noah Kim", time: "22m", text: "Excellent focus on Alcyone. Were you using a field flattener?", likes: 6, depth: 0 },
   {
     id: 2,

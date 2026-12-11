@@ -3,19 +3,13 @@ import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { ShellScreen } from "@/shell/ShellScreen";
-import { type SavedSite, usePlanning } from "@/state/planning";
+import { getSuggestedSite } from "@/data";
+import { usePlanning } from "@/state/planning";
 import { alpha, font, mix, type Palette, useStyles, useTheme } from "@/theme";
 import { ListStateBoundary } from "@/ui/ListStateBoundary";
 import { AppText, Gradient, Icon, Tap } from "@/ui/primitives";
 
-const SUGGESTED_SITE: SavedSite = {
-  id: "copper-breaks",
-  name: "Copper Breaks State Park",
-  location: "Quanah, TX",
-  bortle: 2,
-  lastVisited: "Not visited",
-  distance: "187 mi",
-};
+const SUGGESTED_SITE = getSuggestedSite();
 
 /** Figma `.site-map`: stylised map thumbnail (three tints, roads, a river, centred pin). */
 function MapThumbnail({ index }: { index: number }) {

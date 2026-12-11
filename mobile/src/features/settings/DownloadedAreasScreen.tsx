@@ -2,15 +2,13 @@ import { Check, Download, HardDrive, MapPin, Trash2 } from "lucide-react-native"
 import { useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
+import { getCurrentAreaDownload, getDownloadedAreas } from "@/data";
 import { ShellScreen } from "@/shell/ShellScreen";
 import { alpha, font, mix, type Palette, useStyles, useTheme } from "@/theme";
 import { AppText, Gradient, Icon, Tap } from "@/ui/primitives";
 
-const INITIAL_AREAS = [
-  { id: 1, name: "Dallas–Fort Worth", detail: "75 mi radius · Stars to mag 12", size: 128 },
-  { id: 2, name: "Caddo Grasslands", detail: "30 mi radius · Deep-sky catalog", size: 56 },
-];
-const CURRENT_AREA = { id: 3, name: "Current area", detail: "25 mi radius · Full Starmap", size: 42 };
+const INITIAL_AREAS = getDownloadedAreas();
+const CURRENT_AREA = getCurrentAreaDownload();
 const RESERVED_MB = 1000;
 const MOCK_DOWNLOAD_MS = 900;
 

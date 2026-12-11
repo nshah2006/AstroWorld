@@ -1,32 +1,9 @@
+import { getSavedSites, type SavedSite } from "@/data";
 import { createContext, type ReactNode, useContext, useMemo, useState } from "react";
 
-export type SavedSite = {
-  id: string;
-  name: string;
-  location: string;
-  bortle: number;
-  lastVisited: string;
-  distance: string;
-};
+export type { SavedSite };
 
-const initialSites: SavedSite[] = [
-  {
-    id: "cedar-hill",
-    name: "Cedar Hill Overlook",
-    location: "Cedar Hill, TX",
-    bortle: 5,
-    lastVisited: "Nov 18, 2025",
-    distance: "24 mi",
-  },
-  {
-    id: "ray-roberts",
-    name: "Ray Roberts Lake",
-    location: "Pilot Point, TX",
-    bortle: 4,
-    lastVisited: "Oct 27, 2025",
-    distance: "46 mi",
-  },
-];
+const initialSites = getSavedSites();
 
 type PlanningContextValue = {
   sites: SavedSite[];

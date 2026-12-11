@@ -1,17 +1,5 @@
-// Mock sky data from the Figma design, in its 390×844 map coordinate space.
-export type SkyObject = {
-  id: string;
-  name: string;
-  shortName: string;
-  type: string;
-  magnitude: string;
-  rise: string;
-  set: string;
-  altitude: string;
-  x: number;
-  y: number;
-  kind: "planet" | "deepSky";
-};
+// Figma placeholder sky in a 390×844 coordinate space. Replaced by on-device ephemeris later.
+import type { SkyObject, Star, SuggestedTarget } from "../types";
 
 export const MAP_WIDTH = 390;
 export const MAP_HEIGHT = 844;
@@ -47,8 +35,7 @@ export const SKY_OBJECTS: SkyObject[] = [
   },
 ];
 
-/** [x, y, radius, opacity] */
-export const STARS: readonly (readonly [number, number, number, number])[] = [
+export const STARS: readonly Star[] = [
   [18, 156, 1.1, 0.8], [35, 225, 0.7, 0.55], [49, 93, 1.5, 0.92], [63, 367, 0.8, 0.62], [72, 147, 0.7, 0.58],
   [86, 248, 1.7, 0.95], [98, 103, 0.8, 0.6], [116, 342, 1.1, 0.72], [127, 78, 1.4, 0.9], [141, 267, 0.7, 0.5],
   [153, 141, 1.1, 0.72], [169, 319, 1.6, 0.94], [181, 183, 0.7, 0.54], [197, 89, 0.9, 0.67], [207, 344, 1.3, 0.78],
@@ -66,9 +53,7 @@ export const CONSTELLATION_PATHS = [
   "78,468 139,449 193,476 239,548 309,527 346,451",
 ];
 
-export type TargetThumbnail = "nebula" | "planet" | "cluster" | "galaxy" | "remnant";
-
-export const SUGGESTED_TARGETS: { id: string; name: string; type: string; window: string; visibility: number; thumbnail: TargetThumbnail }[] = [
+export const SUGGESTED_TARGETS: SuggestedTarget[] = [
   { id: "m42", name: "Orion Nebula", type: "Emission nebula", window: "8:40–10:15 PM", visibility: 98, thumbnail: "nebula" },
   { id: "jupiter-plan", name: "Jupiter", type: "Planet", window: "7:55–9:30 PM", visibility: 95, thumbnail: "planet" },
   { id: "m45", name: "The Pleiades", type: "Open cluster", window: "9:20–11:40 PM", visibility: 91, thumbnail: "cluster" },

@@ -20,6 +20,7 @@ import { useMemo, useState } from "react";
 import { ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { type ConditionKind, getCelestialObjects, getSavedGear, getSessionConditions, getSessions } from "@/data";
 import { ShellHeader } from "@/shell/ShellHeader";
 import { ShellScreen, TAB_BAR_CLEARANCE } from "@/shell/ShellScreen";
 import { useConnectivity } from "@/state/connectivity";
@@ -32,63 +33,20 @@ import { Toggle } from "@/ui/Toggle";
 type LogView = "landing" | "form" | "success";
 type Tone = "teal" | "violet" | "blue";
 
-const SESSIONS: { id: number; date: string; location: string; objects: string[]; gear: string; color: Tone }[] = [
-  {
-    id: 1,
-    date: "JAN 18, 2026",
-    location: "Cedar Hill Overlook",
-    objects: ["Orion Nebula", "Jupiter", "Sirius"],
-    gear: "8″ Dobsonian · 25mm Plössl",
-    color: "teal",
-  },
-  {
-    id: 2,
-    date: "JAN 07, 2026",
-    location: "Ray Roberts Lake",
-    objects: ["Pleiades", "Andromeda Galaxy"],
-    gear: "70mm Refractor · 10×50 Binoculars",
-    color: "violet",
-  },
-  {
-    id: 3,
-    date: "DEC 22, 2025",
-    location: "Trinity River Audubon",
-    objects: ["Saturn", "Double Cluster"],
-    gear: "Celestron NexStar 6SE",
-    color: "blue",
-  },
-];
-
-const CELESTIAL_OBJECTS = [
-  "Orion Nebula",
-  "Jupiter",
-  "The Pleiades",
-  "Andromeda Galaxy",
-  "Mars",
-  "Crab Nebula",
-  "Double Cluster",
-  "Sirius",
-  "Saturn",
-  "Whirlpool Galaxy",
-  "Ring Nebula",
-  "Beehive Cluster",
-];
-
-const SAVED_GEAR = [
-  { id: "dob", name: "Orion SkyQuest 8″", type: "Dobsonian telescope" },
-  { id: "refractor", name: "AstroView 70mm", type: "Refractor" },
-  { id: "binos", name: "Nikon Aculon 10×50", type: "Binoculars" },
-  { id: "eyepiece", name: "25mm Plössl", type: "Eyepiece" },
-];
-
-const CONDITIONS: { icon: LucideIcon; label: string; value: string }[] = [
-  { icon: CalendarDays, label: "Date", value: "Jan 24" },
-  { icon: Clock, label: "Time", value: "8:45 PM" },
-  { icon: MapPin, label: "Location", value: "Irving" },
-  { icon: MoonStar, label: "Moon", value: "31%" },
-  { icon: Telescope, label: "Seeing", value: "Good" },
-  { icon: Cloud, label: "Clouds", value: "14%" },
-];
+/** Accent per session card, cycling in order (Figma). */
+const SESSION_TONES: Tone[] = ["teal", "violet", "blue"];
+const SESSIONS = getSessions().map((session, index) => ({ ...session, color: SESSION_TONES[index % SESSION_TONES.length] }));
+const CELESTIAL_OBJECTS = getCelestialObjects();
+const SAVED_GEAR = getSavedGear();
+const CONDITION_ICONS: Partial<Record<ConditionKind, LucideIcon>> = {
+  date: CalendarDays,
+  time: Clock,
+  location: MapPin,
+  moon: MoonStar,
+  seeing: Telescope,
+  clouds: Cloud,
+};
+const CONDITIONS = getSessionConditions().map((condition) => ({ ...condition, icon: CONDITION_ICONS[condition.kind] ?? Cloud }));
 
 function toneColor(colors: Palette, tone: Tone) {
   return tone === "violet" ? colors.secondary : tone === "blue" ? colors.tertiary : colors.primary;

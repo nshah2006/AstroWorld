@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ScrollView, StyleSheet, TextInput, View } from "react-native";
 import Animated, { useAnimatedKeyboard, useAnimatedStyle } from "react-native-reanimated";
 
+import { getConversations, getPinnedListingImage } from "@/data";
 import { ShellHeader } from "@/shell/ShellHeader";
 import { ShellScreen } from "@/shell/ShellScreen";
 import { alpha, font, mix, type Palette, useStyles, useTheme } from "@/theme";
@@ -11,14 +12,8 @@ import { ListStateBoundary } from "@/ui/ListStateBoundary";
 import { Photo } from "@/ui/Photo";
 import { AppText, Gradient, Icon, Tap } from "@/ui/primitives";
 
-const LISTING_IMAGE =
-  "https://images.unsplash.com/photo-1509330763532-3d47d138ec25?crop=entropy&cs=tinysrgb&fit=crop&fm=jpg&h=400&q=82&w=600";
-
-const CONVERSATIONS = [
-  { initials: "NK", name: "Noah Kim", item: "Orion SkyQuest XT8", preview: "Yes, the base moves smoothly.", time: "4m", unread: true },
-  { initials: "AR", name: "Amelia Reyes", item: "Advanced VX Mount", preview: "I can meet Saturday afternoon.", time: "2h", unread: false },
-  { initials: "JM", name: "June Malik", item: "13mm Nagler", preview: "Thanks for the offer.", time: "Yesterday", unread: false },
-];
+const LISTING_IMAGE = getPinnedListingImage();
+const CONVERSATIONS = getConversations();
 
 /** Composer floats above the tab bar (Figma: bottom 88px) and rides up with the keyboard. */
 const COMPOSER_BOTTOM = 88;

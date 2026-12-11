@@ -18,25 +18,18 @@ import { Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import Animated, { FadeInDown, FadeOut } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { type ConditionKind, getRelocationSites, getSuggestedTargets, getTonightConditions, type TargetThumbnail } from "@/data";
 import { usePlanning } from "@/state/planning";
 import { alpha, font, mix, type Palette, useStyles, useTheme } from "@/theme";
 import { AppText, Gradient, Icon, Tap } from "@/ui/primitives";
 import { SectionLabel } from "@/ui/shared";
-import { SUGGESTED_TARGETS, type TargetThumbnail } from "./skyData";
 
 const TOAST_MS = 2800;
 
-const CONDITIONS: { icon: LucideIcon; label: string; value: string }[] = [
-  { icon: Cloud, label: "Clouds", value: "14%" },
-  { icon: MoonStar, label: "Moon", value: "Waxing 31%" },
-  { icon: Gauge, label: "Seeing", value: "Good · 4/5" },
-  { icon: Lightbulb, label: "Sky", value: "Bortle 7" },
-];
-
-const SITES = {
-  primary: { id: "caddo-grasslands", name: "Caddo National Grasslands", location: "Ladonia, TX", distance: "72 mi", drive: "1 hr 14 min", bortle: 3 },
-  alternative: { id: "lbj-grasslands", name: "LBJ National Grasslands", location: "Decatur, TX", distance: "57 mi", drive: "58 min", bortle: 4 },
-};
+const CONDITION_ICONS: Partial<Record<ConditionKind, LucideIcon>> = { clouds: Cloud, moon: MoonStar, seeing: Gauge, sky: Lightbulb };
+const CONDITIONS = getTonightConditions().map((condition) => ({ ...condition, icon: CONDITION_ICONS[condition.kind] ?? Cloud }));
+const SITES = getRelocationSites();
+const SUGGESTED_TARGETS = getSuggestedTargets();
 
 /** Figma `.target-thumbnail` variants: tiny stylised previews of each target type. */
 function TargetThumb({ kind }: { kind: TargetThumbnail }) {

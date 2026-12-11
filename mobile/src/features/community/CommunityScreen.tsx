@@ -25,16 +25,19 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ShellHeader } from "@/shell/ShellHeader";
 import { ShellScreen } from "@/shell/ShellScreen";
 import { useConnectivity } from "@/state/connectivity";
+import { buildEventPost, getCommunityPosts, getGalleryPhotos, getReplies, type Post } from "@/data";
 import { alpha, font, type Palette, useStyles, useTheme } from "@/theme";
 import { ListStateBoundary } from "@/ui/ListStateBoundary";
 import { Photo } from "@/ui/Photo";
 import { AppText, Gradient, Icon, Tap } from "@/ui/primitives";
 import { InitialsAvatar, QueuedSyncLabel, SectionLabel, Sheet, SubHeader } from "@/ui/shared";
-import { eventPost, PHOTOS, type Post, POSTS, REPLIES } from "./posts";
 
 type CommunityView = "feed" | "search" | "detail" | "profile";
 type FeedSegment = "Region" | "Following" | "Saved";
 type ProfileTab = "Sessions" | "Gallery" | "Posts";
+
+const POSTS = getCommunityPosts();
+const REPLIES = getReplies();
 
 const FILTERS = ["Equipment model", "Object", "Region", "Photo type"];
 const PAGE_SIZE = 2;
@@ -284,7 +287,7 @@ function UserProfile({ post, onBack, onOpenPost }: { post: Post; onBack: () => v
   const { width } = useWindowDimensions();
   const [following, setFollowing] = useState(post.following);
   const [tab, setTab] = useState<ProfileTab>("Gallery");
-  const gallery = [post.image, PHOTOS.violet, PHOTOS.milkyWay, PHOTOS.galaxy, PHOTOS.stars, PHOTOS.nebula];
+  const gallery = [post.image, ...getGalleryPhotos()];
   const tile = (width - 40 - 8) / 3;
 
   return (
@@ -410,7 +413,7 @@ export function CommunityScreen() {
   const [quickShareOpen, setQuickShareOpen] = useState(false);
 
   const feedPosts = useMemo(
-    () => (params.eventPost === "1" ? [eventPost(params.caption), ...POSTS] : POSTS),
+    () => (params.eventPost === "1" ? [buildEventPost(params.caption), ...POSTS] : POSTS),
     [params.eventPost, params.caption],
   );
   const segmentPosts = useMemo(() => {

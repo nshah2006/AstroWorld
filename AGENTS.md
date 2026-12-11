@@ -25,7 +25,8 @@ Backend plan: see `OFFLINE_FIRST_BUILD_SPEC.md` (Supabase + PowerSync, local-fir
 
 - `app/` — routes only. Route files are thin and render a feature screen. No logic or styling here.
 - `features/<name>/` — one folder per screen/flow (home, starmap, log, community, market, messages,
-  sites, settings, onboarding, event). Screen components and their mock data live here.
+  sites, settings, onboarding, event). Screen components live here.
+- `data/` — typed data layer (see Data below).
 - `ui/` — shared presentational primitives (`AppText`, `Tap`, `Icon`, `Gradient`, `Sheet`, `TextField`,
   `Toggle`, `Photo`, `ListStateBoundary`, ...). Reuse before creating new ones.
 - `shell/` — app chrome: tab bar, header, profile sheet, `ShellScreen` layout.
@@ -42,8 +43,10 @@ Backend plan: see `OFFLINE_FIRST_BUILD_SPEC.md` (Supabase + PowerSync, local-fir
 ## Data (current phase)
 
 - Mock data only, no network calls, no auth.
-- Known debt: mocks are inline per feature. Before the backend phase, move them into a typed data layer
-  (shared types + accessor functions) so real data can plug in without touching screens.
+- `src/data/` is the data seam: `types.ts` (domain types), `mock/` (fixtures), `index.ts` (accessors like
+  `getSessions()`). Screens import ONLY from `@/data`, never from `@/data/mock/*`. Keep icons/colors out of data.
+- Backend swap happens inside the accessors (local-first → PowerSync, server-only → Supabase + TanStack Query,
+  sky → on-device ephemeris). Accessor signatures stay stable.
 
 ## Design principles (from PRD)
 

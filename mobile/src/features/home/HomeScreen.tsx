@@ -4,6 +4,7 @@ import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import Svg, { Defs, Ellipse, RadialGradient, Stop } from "react-native-svg";
 
+import { getRegionalPosts, getUserStats } from "@/data";
 import { ShellScreen } from "@/shell/ShellScreen";
 import { useOnboarding } from "@/state/onboarding";
 import { alpha, font, type Palette, useStyles, useTheme } from "@/theme";
@@ -13,48 +14,12 @@ import { Photo } from "@/ui/Photo";
 
 type Tone = "blue" | "violet" | "teal";
 
-const POSTS: {
-  initials: string;
-  name: string;
-  details: string;
-  text: string;
-  image: string;
-  imageAlt: string;
-  likes: number;
-  comments: number;
-  color: Tone;
-}[] = [
-  {
-    initials: "NK",
-    name: "Noah Kim",
-    details: "M51 · 8″ Dobsonian · 42m ago",
-    text: "The Whirlpool Galaxy was faint but unmistakable just after midnight.",
-    image:
-      "https://images.unsplash.com/photo-1604423477447-70dd36d47c61?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=1080",
-    imageAlt: "Blue spiral galaxy surrounded by stars",
-    likes: 84,
-    comments: 12,
-    color: "blue",
-  },
-  {
-    initials: "AR",
-    name: "Amelia Reyes",
-    details: "Pleiades · 70mm Refractor · 2h ago",
-    text: "A calm, clear view from the edge of Lake Grapevine tonight.",
-    image:
-      "https://images.unsplash.com/photo-1708559831534-44c30eb3ab0e?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=1080",
-    imageAlt: "A bright star cluster against the dark sky",
-    likes: 57,
-    comments: 8,
-    color: "violet",
-  },
-];
-
-const STATS: { value: string; label: string; color: Tone }[] = [
-  { value: "12", label: "Sessions", color: "blue" },
-  { value: "248", label: "Following", color: "teal" },
-  { value: "37", label: "Objects", color: "violet" },
-];
+/** Avatar accent per regional post, in order (Figma). */
+const POST_TONES: Tone[] = ["blue", "violet"];
+const POSTS = getRegionalPosts().map((post, index) => ({ ...post, color: POST_TONES[index % POST_TONES.length] }));
+/** Accent per stat tile, in order (Figma). */
+const STAT_TONES: Tone[] = ["blue", "teal", "violet"];
+const STATS = getUserStats().map((stat, index) => ({ ...stat, color: STAT_TONES[index % STAT_TONES.length] }));
 
 function toneColor(colors: Palette, tone: Tone) {
   return tone === "blue" ? colors.tertiary : tone === "teal" ? colors.primary : colors.secondary;

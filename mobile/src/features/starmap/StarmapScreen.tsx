@@ -8,12 +8,15 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle, Defs, Ellipse, G, Path, Polyline, RadialGradient, Rect, Stop, Text as SvgText } from "react-native-svg";
 
 import { ShellHeader } from "@/shell/ShellHeader";
+import { getSkyChart, getSkyObjects, type SkyObject } from "@/data";
 import { alpha, font, type Palette, useStyles, useTheme } from "@/theme";
 import { AppText, Gradient, Icon, Tap } from "@/ui/primitives";
 import { SectionLabel, Sheet } from "@/ui/shared";
 import { Toggle } from "@/ui/Toggle";
 import { PlannerSheet } from "./PlannerSheet";
-import { CONSTELLATION_PATHS, MAP_HEIGHT, MAP_WIDTH, SKY_OBJECTS, type SkyObject, STARS } from "./skyData";
+
+const { width: MAP_WIDTH, height: MAP_HEIGHT, stars: STARS, constellationPaths: CONSTELLATION_PATHS } = getSkyChart();
+const SKY_OBJECTS = getSkyObjects();
 
 type LayerKey = "constellations" | "grid" | "planets" | "deepSky";
 

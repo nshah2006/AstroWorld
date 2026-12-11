@@ -5,6 +5,7 @@ import { ScrollView, StyleSheet, TextInput, View } from "react-native";
 import Animated, { FadeIn } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { getEquipmentCatalog } from "@/data";
 import { alpha, font, type Palette, useStyles, useTheme } from "@/theme";
 import { AppText, Gradient, Icon, Tap } from "@/ui/primitives";
 import { ONBOARDING_GLOWS, SkyBackground } from "@/ui/SkyBackground";
@@ -33,14 +34,7 @@ const VALUE_SLIDES: { eyebrow: string; title: string; copy: string; variant: Sli
   },
 ];
 
-const EQUIPMENT = [
-  { id: "orion-xt8", brand: "Orion", model: "SkyQuest XT8", aperture: "203mm · 8″" },
-  { id: "nexstar-6se", brand: "Celestron", model: "NexStar 6SE", aperture: "150mm · 6″" },
-  { id: "heritage-130", brand: "Sky-Watcher", model: "Heritage 130P", aperture: "130mm · 5.1″" },
-  { id: "ad8", brand: "Apertura", model: "AD8 Dobsonian", aperture: "203mm · 8″" },
-  { id: "at72edii", brand: "Astro-Tech", model: "AT72EDII", aperture: "72mm · 2.8″" },
-  { id: "seestar-s50", brand: "ZWO", model: "Seestar S50", aperture: "50mm · 2″" },
-];
+const EQUIPMENT = getEquipmentCatalog();
 
 const SWIPE_THRESHOLD = 45;
 

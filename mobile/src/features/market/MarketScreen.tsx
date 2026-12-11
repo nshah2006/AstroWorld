@@ -23,6 +23,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ShellScreen } from "@/shell/ShellScreen";
 import { useHideTabBar } from "@/shell/tabBarVisibility";
 import { useConnectivity } from "@/state/connectivity";
+import { getListingCategories, getListings, type Listing } from "@/data";
 import { alpha, font, type Palette, useStyles, useTheme } from "@/theme";
 import { ListStateBoundary } from "@/ui/ListStateBoundary";
 import { Photo } from "@/ui/Photo";
@@ -37,7 +38,9 @@ import {
   SuccessOrbit,
   TextField,
 } from "@/ui/shared";
-import { CATEGORIES, type Listing, LISTINGS } from "./listings";
+
+const LISTINGS = getListings();
+const CATEGORIES = getListingCategories();
 
 type MarketView = "browse" | "detail" | "seller" | "sell";
 
