@@ -10,6 +10,8 @@ Backend plan: see `OFFLINE_FIRST_BUILD_SPEC.md` (Supabase + PowerSync, local-fir
 
 - `mobile/` — the Expo app (the only app in this repo). Also read `mobile/AGENTS.md` for Expo-specific rules.
 - `OFFLINE_FIRST_BUILD_SPEC.md` — offline-first sync spec for the backend phase.
+- `COORDINATION.md` — multi-agent board. Read it before starting any task; update it as you work.
+- `supabase/` — migrations (the schema contract). Client: `mobile/src/lib/supabase.ts`; auth: `useAuth()` in `mobile/src/state/auth.tsx`.
 
 ## Stack
 

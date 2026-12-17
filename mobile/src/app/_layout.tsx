@@ -13,6 +13,7 @@ import { View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 
 import { OnboardingFlow } from "@/features/onboarding/OnboardingFlow";
+import { AuthProvider, useAuth } from "@/state/auth";
 import { ConnectivityProvider } from "@/state/connectivity";
 import { OnboardingProvider, useOnboarding } from "@/state/onboarding";
 import { PlanningProvider } from "@/state/planning";
@@ -25,9 +26,10 @@ SplashScreen.preventAutoHideAsync().catch(() => {
 function AppGate() {
   const { colors, resolvedTheme } = useTheme();
   const { complete, finishOnboarding } = useOnboarding();
+  const { loading: authLoading } = useAuth();
   const [fontsLoaded, fontError] = useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold });
   // A font failure falls back to the system font rather than blocking the app.
-  const ready = (fontsLoaded || fontError !== null) && complete !== null;
+  const ready = (fontsLoaded || fontError !== null) && complete !== null && !authLoading;
 
   useEffect(() => {
     if (fontError) console.warn("Inter failed to load; using system font", fontError);
@@ -57,13 +59,15 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <ThemeProvider>
-        <ConnectivityProvider>
-          <PlanningProvider>
-            <OnboardingProvider>
-              <AppGate />
-            </OnboardingProvider>
-          </PlanningProvider>
-        </ConnectivityProvider>
+        <AuthProvider>
+          <ConnectivityProvider>
+            <PlanningProvider>
+              <OnboardingProvider>
+                <AppGate />
+              </OnboardingProvider>
+            </PlanningProvider>
+          </ConnectivityProvider>
+        </AuthProvider>
       </ThemeProvider>
     </GestureHandlerRootView>
   );

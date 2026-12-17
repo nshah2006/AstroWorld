@@ -1,0 +1,48 @@
+name: PR checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: pr-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mobile:
+    name: Typecheck & lint (mobile)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - run: npm ci
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      - name: Lint
+        run: npx expo lint --max-warnings 0
+
+      - name: Data seam rule (screens never import mock fixtures)
+        run: |
+          if grep -rn "@/data/mock" src --include=*.ts --include=*.tsx; then
+            echo "::error::Import data via '@/data' accessors, not '@/data/mock/*'."
+            exit 1
+          fi
+
+      - name: No secrets committed
+        run: |
+          if git ls-files --error-unmatch .env >/dev/null 2>&1; then
+            echo "::error::mobile/.env must not be committed."
+            exit 1
+          fi

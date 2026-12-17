@@ -1,0 +1,53 @@
+# ASTROWORLD — Agent Coordination
+
+Shared board for parallel agents (and humans). **Every agent reads this file before starting and updates it
+when it starts, gets blocked, hands off, or finishes.** Task IDs match the MVP tracker (Notion).
+
+## Rules
+
+1. **One agent = one git worktree = one branch.**
+   `git worktree add ../aw-<name> -b feat/<name>` — never work in another agent's worktree.
+2. **Only edit files you own** (see "Active work"). Need a change in someone else's files? Add a handoff note.
+3. **Contracts are frozen unless approved.** Contracts:
+   - `supabase/migrations/**` — schema. New migration files only; never edit an applied one.
+   - `mobile/src/data/index.ts` + `mobile/src/data/types.ts` — accessor names, params, return types.
+   - `mobile/src/state/auth.tsx` — `useAuth()` shape.
+   To change one: add an entry under "Contract changes" as `proposed`, wait for `approved` (by Nirmal/orchestrator).
+4. **Stub, don't wait.** If you depend on unbuilt work, write a typed stub behind the agreed contract,
+   log a handoff, keep going.
+5. **Done = green checks.** `npx tsc --noEmit` and `npx expo lint` pass in `mobile/` (CI enforces on every PR),
+   plus the task's "done when" test from the tracker.
+6. **Small PRs into `main`**, merged in dependency order: schema → data layer/auth → features.
+   Rebase on `main` before opening a PR.
+7. Never commit `mobile/.env` or any secret. Never run hosted Supabase mutations without human approval.
+
+## Active work
+
+| Agent | Branch | Task IDs | Owns (files) | Status | Updated |
+|---|---|---|---|---|---|
+| main (orchestrator) | `main` | A1, F6, F7, security migration | `supabase/**`, `mobile/src/lib/**`, `mobile/src/state/auth.tsx`, `.github/**` | A1 code merged; live test blocked by Supabase incident | 2026-12-17 |
+| _sync (unassigned)_ | `feat/powersync` | S1, S2, L1, L7 | `mobile/src/data/**`, `mobile/src/sync/**` | not started (needs A1, F7) | |
+| _social (unassigned)_ | `feat/community` | C1–C5 | `mobile/src/features/community/**`, `mobile/src/features/home/**` | not started (needs A1) | |
+| _market (unassigned)_ | `feat/marketplace` | M1–M3 | `mobile/src/features/market/**`, `mobile/src/features/messages/**` | not started (needs A1) | |
+
+Shared files nobody owns outright (coordinate before editing): `mobile/src/app/_layout.tsx`, `mobile/src/shell/**`,
+`mobile/src/ui/**`, `mobile/src/theme/**`, `mobile/package.json`.
+
+## Contract changes
+
+| # | Proposed by | Change | Status |
+|---|---|---|---|
+| 1 | main | Add `useAuth()` (`session`, `user`, `loading`, `signUpWithPassword`, `signInWithPassword`, `signOut`) | approved |
+
+## Handoffs / notes
+
+- **main → all:** Supabase client is `@/lib/supabase`. Server-only features (feed, market, messages) query it via
+  TanStack Query; local-first data (sessions, gear, sites, plans) must go through `@/data` / PowerSync only.
+- **main → all:** Supabase incident (526 errors) on 2026-12-17. Pending: hardening migration
+  `20261213000100_harden_functions_and_rls.sql` not yet applied; A1 not yet verified live.
+
+## Merge log
+
+| Date | Branch | Tasks | Notes |
+|---|---|---|---|
+| 2026-12-17 | main | A1 (code) | Supabase client + AuthProvider; session persisted in AsyncStorage |
