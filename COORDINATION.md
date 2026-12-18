@@ -25,7 +25,7 @@ when it starts, gets blocked, hands off, or finishes.** Task IDs match the MVP t
 
 | Agent | Branch | Task IDs | Owns (files) | Status | Updated |
 |---|---|---|---|---|---|
-| main (orchestrator) | `main` | F7 | `supabase/**`, `mobile/src/lib/**`, `mobile/src/state/auth.tsx`, `.github/**` | A1 + security migration done; F7 next | 2026-12-17 |
+| main (orchestrator) | `main` | A2 (Google pending IDs), F7 (real device pending) | `supabase/**`, `mobile/src/lib/**`, `mobile/src/state/auth.tsx`, `mobile/app.config.ts`, `.github/**` | Email auth + dev build done | 2026-12-17 |
 | _sync (unassigned)_ | `feat/powersync` | S1, S2, L1, L7 | `mobile/src/data/**`, `mobile/src/sync/**` | not started (needs A1, F7) | |
 | _social (unassigned)_ | `feat/community` | C1–C5 | `mobile/src/features/community/**`, `mobile/src/features/home/**` | not started (needs A1) | |
 | _market (unassigned)_ | `feat/marketplace` | M1–M3 | `mobile/src/features/market/**`, `mobile/src/features/messages/**` | not started (needs A1) | |
@@ -37,6 +37,7 @@ Shared files nobody owns outright (coordinate before editing): `mobile/src/app/_
 
 | # | Proposed by | Change | Status |
 |---|---|---|---|
+| 2 | main | `useAuth()` adds `googleAvailable`, `signInWithGoogle()`; `signUpWithPassword` returns `needsConfirmation` | approved |
 | 1 | main | Add `useAuth()` (`session`, `user`, `loading`, `signUpWithPassword`, `signInWithPassword`, `signOut`) | approved |
 
 ## Handoffs / notes
@@ -49,6 +50,10 @@ Shared files nobody owns outright (coordinate before editing): `mobile/src/app/_
 - **main → all:** `supabase/seed.sql` is **local-only** (`supabase db reset`). It inserts placeholder `auth.users`; never run it against the hosted project.
 - **F6 follow-ups (open, unassigned):** (1) celestial_objects needs RA/Dec/magnitude/constellation + full Messier/bright NGC/stars — blocks K1; (2) equipment_catalog needs eyepieces/mounts/cameras/binoculars/filters; (3) seed replies/follows/likes/conversations/messages + post_media/listing_photos; (4) listing lat/lng for distance filter.
 
+- **main → all:** Expo Go no longer works — use the dev build: `cd mobile && npx expo run:ios` (first build ~10 min),
+  then `npx expo start` for later sessions. Bundle ID `com.astroworld.app`. Sign in with Apple is deferred
+  (needs paid Apple Developer Program); button is behind `APPLE_SIGN_IN_ENABLED` in OnboardingFlow.
+
 ## Merge log
 
 | Date | Branch | Tasks | Notes |
@@ -56,3 +61,4 @@ Shared files nobody owns outright (coordinate before editing): `mobile/src/app/_
 | 2026-12-17 | main | A1 (code) | Supabase client + AuthProvider; session persisted in AsyncStorage |
 | 2026-12-18 | feature/seed-data (#1, Sanika) | F6 | Seed: 13 objects, 6 telescopes, 2 demo users, 3 posts, 3 listings. Reviewed + approved by main |
 | 2026-12-18 | main | A1 (verified), security migration | Live test: sign-in, session restore, profile trigger, RLS own/other/anon, sign-out all pass. Advisors: 0 warnings |
+| 2026-12-18 | main | A2 (email), F7 (simulator) | Email sign-in/up + confirm-email state in onboarding; Google wired, hidden until client IDs set; expo-dev-client build runs on iOS Simulator |

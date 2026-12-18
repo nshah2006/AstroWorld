@@ -1,9 +1,12 @@
 import type { Session, User } from "@supabase/supabase-js";
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 
+import { googleSignInConfigured, signInWithGoogle, signOutOfGoogle } from "@/lib/googleAuth";
 import { supabase } from "@/lib/supabase";
 
 type AuthResult = { error: string | null };
+/** `needsConfirmation`: account created but email must be confirmed before a session exists. */
+type SignUpResult = AuthResult & { needsConfirmation: boolean };
 
 type AuthContextValue = {
   /** null = signed out. */
@@ -11,8 +14,11 @@ type AuthContextValue = {
   user: User | null;
   /** True until the persisted session has been read from storage. */
   loading: boolean;
-  signUpWithPassword: (email: string, password: string) => Promise<AuthResult>;
+  signUpWithPassword: (email: string, password: string) => Promise<SignUpResult>;
   signInWithPassword: (email: string, password: string) => Promise<AuthResult>;
+  /** Hidden in UI when false (client IDs not set). */
+  googleAvailable: boolean;
+  signInWithGoogle: () => Promise<AuthResult & { cancelled?: boolean }>;
   signOut: () => Promise<AuthResult>;
 };
 
@@ -40,14 +46,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user: session?.user ?? null,
       loading,
       signUpWithPassword: async (email, password) => {
-        const { error } = await supabase.auth.signUp({ email, password });
-        return { error: error?.message ?? null };
+        const { data, error } = await supabase.auth.signUp({ email, password });
+        return { error: error?.message ?? null, needsConfirmation: !error && !data.session };
       },
       signInWithPassword: async (email, password) => {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         return { error: error?.message ?? null };
       },
+      googleAvailable: googleSignInConfigured,
+      signInWithGoogle,
       signOut: async () => {
+        await signOutOfGoogle();
         const { error } = await supabase.auth.signOut();
         return { error: error?.message ?? null };
       },

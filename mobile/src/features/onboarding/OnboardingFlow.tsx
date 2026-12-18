@@ -1,13 +1,15 @@
 import * as Location from "expo-location";
 import { Apple, Check, ChevronRight, LocateFixed, Mail, MapPin, Plus, Search, Telescope } from "lucide-react-native";
-import { useRef, useState } from "react";
-import { ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { ActivityIndicator, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import Animated, { FadeIn } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { getEquipmentCatalog } from "@/data";
+import { useAuth } from "@/state/auth";
 import { alpha, font, type Palette, useStyles, useTheme } from "@/theme";
 import { AppText, Gradient, Icon, Tap } from "@/ui/primitives";
+import { TextField } from "@/ui/shared";
 import { ONBOARDING_GLOWS, SkyBackground } from "@/ui/SkyBackground";
 import { AuroraIllustration, type SlideVariant } from "./AuroraIllustration";
 
@@ -115,9 +117,79 @@ function StepFrame({ children, center = true }: { children: React.ReactNode; cen
   );
 }
 
+/** Sign in with Apple needs the paid Apple Developer Program; flip on before TestFlight. */
+const APPLE_SIGN_IN_ENABLED = false;
+const MIN_PASSWORD_LENGTH = 8;
+
+type EmailMode = "signIn" | "signUp";
+
 function AuthScreen({ onContinue }: { onContinue: () => void }) {
   const s = useStyles(createStyles);
   const { colors } = useTheme();
+  const { session, googleAvailable, signInWithGoogle, signInWithPassword, signUpWithPassword } = useAuth();
+  const [showEmail, setShowEmail] = useState(false);
+  const [emailMode, setEmailMode] = useState<EmailMode>("signUp");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [confirmationSentTo, setConfirmationSentTo] = useState<string | null>(null);
+
+  // Any successful sign-in (Google, email, or a confirmed link opened later) advances onboarding.
+  useEffect(() => {
+    if (session) onContinue();
+  }, [session, onContinue]);
+
+  const run = async (action: () => Promise<{ error: string | null }>) => {
+    setBusy(true);
+    setError(null);
+    const result = await action();
+    setBusy(false);
+    if (result.error) setError(result.error);
+    return result;
+  };
+
+  const submitEmail = async () => {
+    const trimmed = email.trim();
+    if (!/^\S+@\S+\.\S+$/.test(trimmed)) return setError("Enter a valid email address.");
+    if (password.length < MIN_PASSWORD_LENGTH) return setError(`Password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
+    if (emailMode === "signIn") {
+      await run(() => signInWithPassword(trimmed, password));
+      return;
+    }
+    const result = await run(() => signUpWithPassword(trimmed, password));
+    if (!result.error && "needsConfirmation" in result && result.needsConfirmation) setConfirmationSentTo(trimmed);
+  };
+
+  if (confirmationSentTo) {
+    return (
+      <StepFrame>
+        <View style={s.authOrbit}>
+          <View style={s.orbitRing} />
+          <View style={s.orbitDot} />
+          <Icon icon={Mail} size={32} color={colors.primary} />
+        </View>
+        <AppText style={s.sectionLabel}>CHECK YOUR EMAIL</AppText>
+        <AppText style={s.stepTitle}>Confirm to continue.</AppText>
+        <AppText style={s.stepCopy}>
+          We sent a confirmation link to {confirmationSentTo}. Open it, then sign in here with the same password.
+        </AppText>
+        <View style={s.authActions}>
+          <Tap
+            style={[s.wideButton, s.primaryFill]}
+            onPress={() => {
+              setConfirmationSentTo(null);
+              setEmailMode("signIn");
+              setShowEmail(true);
+            }}
+          >
+            <AppText style={[s.wideLabel, { color: colors.background }]}>{"I've confirmed — sign in"}</AppText>
+          </Tap>
+        </View>
+      </StepFrame>
+    );
+  }
+
   return (
     <StepFrame>
       <View style={s.authOrbit}>
@@ -131,20 +203,81 @@ function AuthScreen({ onContinue }: { onContinue: () => void }) {
         Create an account to keep your plans, sites, and observing history in sync.
       </AppText>
       <View style={s.authActions}>
-        <Tap style={[s.wideButton, s.primaryFill]} onPress={onContinue}>
-          <Icon icon={Apple} size={18} color={colors.background} fill={colors.background} />
-          <AppText style={[s.wideLabel, { color: colors.background }]}>Sign up with Apple</AppText>
-        </Tap>
-        <Tap style={[s.wideButton, s.socialAuth]} onPress={onContinue}>
-          <View style={s.googleMark}>
-            <AppText style={s.googleMarkLabel}>G</AppText>
+        {APPLE_SIGN_IN_ENABLED && (
+          <Tap style={[s.wideButton, s.primaryFill]} disabled={busy}>
+            <Icon icon={Apple} size={18} color={colors.background} fill={colors.background} />
+            <AppText style={[s.wideLabel, { color: colors.background }]}>Sign up with Apple</AppText>
+          </Tap>
+        )}
+        {googleAvailable && (
+          <Tap
+            style={[s.wideButton, s.socialAuth, busy && s.busy]}
+            disabled={busy}
+            accessibilityLabel="Continue with Google"
+            onPress={() => run(signInWithGoogle)}
+          >
+            <View style={s.googleMark}>
+              <AppText style={s.googleMarkLabel}>G</AppText>
+            </View>
+            <AppText style={s.wideLabel}>Continue with Google</AppText>
+          </Tap>
+        )}
+        {!showEmail ? (
+          <Tap style={[s.wideButton, s.emailAuth]} disabled={busy} onPress={() => setShowEmail(true)}>
+            <Icon icon={Mail} size={17} color={colors.secondary} />
+            <AppText style={[s.wideLabel, { color: colors.secondary }]}>Continue with email</AppText>
+          </Tap>
+        ) : (
+          <View style={s.emailForm}>
+            <TextField
+              placeholder="Email"
+              value={email}
+              onChangeText={setEmail}
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoComplete="email"
+              keyboardType="email-address"
+              textContentType="emailAddress"
+              editable={!busy}
+            />
+            <TextField
+              placeholder={emailMode === "signUp" ? `Password (${MIN_PASSWORD_LENGTH}+ characters)` : "Password"}
+              value={password}
+              onChangeText={setPassword}
+              secureTextEntry
+              autoComplete={emailMode === "signUp" ? "new-password" : "current-password"}
+              textContentType={emailMode === "signUp" ? "newPassword" : "password"}
+              editable={!busy}
+              onSubmitEditing={submitEmail}
+            />
+            <Tap style={[s.wideButton, s.primaryFill, busy && s.busy]} disabled={busy} onPress={submitEmail}>
+              {busy ? (
+                <ActivityIndicator color={colors.background} />
+              ) : (
+                <AppText style={[s.wideLabel, { color: colors.background }]}>
+                  {emailMode === "signUp" ? "Create account" : "Sign in"}
+                </AppText>
+              )}
+            </Tap>
+            <Tap
+              style={s.modeSwitch}
+              disabled={busy}
+              onPress={() => {
+                setError(null);
+                setEmailMode(emailMode === "signUp" ? "signIn" : "signUp");
+              }}
+            >
+              <AppText style={s.modeSwitchLabel}>
+                {emailMode === "signUp" ? "Already have an account? Sign in" : "New to AstroWorld? Create an account"}
+              </AppText>
+            </Tap>
           </View>
-          <AppText style={s.wideLabel}>Sign up with Google</AppText>
-        </Tap>
-        <Tap style={[s.wideButton, s.emailAuth]} onPress={onContinue}>
-          <Icon icon={Mail} size={17} color={colors.secondary} />
-          <AppText style={[s.wideLabel, { color: colors.secondary }]}>Continue with email</AppText>
-        </Tap>
+        )}
+        {error && (
+          <AppText style={s.authError} accessibilityRole="alert">
+            {error}
+          </AppText>
+        )}
       </View>
       <AppText style={s.authTerms}>By continuing, you agree to keep AstroWorld welcoming and constructive.</AppText>
     </StepFrame>
@@ -423,6 +556,11 @@ const createStyles = (c: Palette) =>
       backgroundColor: c.textPrimary,
     },
     googleMarkLabel: { ...font(11, 700), color: c.tertiary },
+    busy: { opacity: 0.6 },
+    emailForm: { width: "100%", gap: 9 },
+    modeSwitch: { minHeight: 44, alignItems: "center", justifyContent: "center" },
+    modeSwitchLabel: { ...font(10, 600), color: c.secondary },
+    authError: { ...font(10, 500, { leading: 1.5 }), color: c.secondary, textAlign: "center" },
     authTerms: { ...font(8, 400, { leading: 1.55 }), maxWidth: 270, marginTop: 20, color: c.textMuted, textAlign: "center" },
     permissionArt: { width: 130, height: 130 },
     permissionRing: { position: "absolute", borderWidth: 1, borderColor: alpha(c.primary, 0.24), borderRadius: 999 },
