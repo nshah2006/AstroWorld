@@ -25,7 +25,7 @@ when it starts, gets blocked, hands off, or finishes.** Task IDs match the MVP t
 
 | Agent | Branch | Task IDs | Owns (files) | Status | Updated |
 |---|---|---|---|---|---|
-| main (orchestrator) | `main` | A1, F6, F7, security migration | `supabase/**`, `mobile/src/lib/**`, `mobile/src/state/auth.tsx`, `.github/**` | A1 code merged; live test blocked by Supabase incident | 2026-12-17 |
+| main (orchestrator) | `main` | A1, F7, security migration | `supabase/**`, `mobile/src/lib/**`, `mobile/src/state/auth.tsx`, `.github/**` | A1 code merged; live test blocked by Supabase incident | 2026-12-17 |
 | _sync (unassigned)_ | `feat/powersync` | S1, S2, L1, L7 | `mobile/src/data/**`, `mobile/src/sync/**` | not started (needs A1, F7) | |
 | _social (unassigned)_ | `feat/community` | C1–C5 | `mobile/src/features/community/**`, `mobile/src/features/home/**` | not started (needs A1) | |
 | _market (unassigned)_ | `feat/marketplace` | M1–M3 | `mobile/src/features/market/**`, `mobile/src/features/messages/**` | not started (needs A1) | |
@@ -46,8 +46,12 @@ Shared files nobody owns outright (coordinate before editing): `mobile/src/app/_
 - **main → all:** Supabase incident (526 errors) on 2026-12-17. Pending: hardening migration
   `20261213000100_harden_functions_and_rls.sql` not yet applied; A1 not yet verified live.
 
+- **main → all:** `supabase/seed.sql` is **local-only** (`supabase db reset`). It inserts placeholder `auth.users`; never run it against the hosted project.
+- **F6 follow-ups (open, unassigned):** (1) celestial_objects needs RA/Dec/magnitude/constellation + full Messier/bright NGC/stars — blocks K1; (2) equipment_catalog needs eyepieces/mounts/cameras/binoculars/filters; (3) seed replies/follows/likes/conversations/messages + post_media/listing_photos; (4) listing lat/lng for distance filter.
+
 ## Merge log
 
 | Date | Branch | Tasks | Notes |
 |---|---|---|---|
 | 2026-12-17 | main | A1 (code) | Supabase client + AuthProvider; session persisted in AsyncStorage |
+| 2026-12-18 | feature/seed-data (#1, Sanika) | F6 | Seed: 13 objects, 6 telescopes, 2 demo users, 3 posts, 3 listings. Reviewed + approved by main |
