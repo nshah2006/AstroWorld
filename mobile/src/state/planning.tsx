@@ -1,3 +1,4 @@
+import { useAuth } from "@/state/auth";
 import { getSavedSites, type SavedSite } from "@/data";
 import { createContext, type ReactNode, useContext, useMemo, useState } from "react";
 
@@ -15,6 +16,13 @@ const PlanningContext = createContext<PlanningContextValue | null>(null);
 export function PlanningProvider({ children }: { children: ReactNode }) {
   const [sites, setSites] = useState<SavedSite[]>(initialSites);
 
+  const userId = useAuth().user?.id ?? null;
+  const [previousUserId, setPreviousUserId] = useState(userId);
+
+  if (previousUserId !== userId) {
+    setPreviousUserId(userId);
+    setSites(initialSites);
+  }
   const value = useMemo(
     () => ({
       sites,
