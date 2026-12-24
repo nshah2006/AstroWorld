@@ -1,10 +1,9 @@
 import { useRouter } from "expo-router";
 import { Bookmark, Heart, MapPin, MessageCircle, Orbit, Sparkles, X } from "lucide-react-native";
-import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import Svg, { Defs, Ellipse, RadialGradient, Stop } from "react-native-svg";
 
-import { getRegionalPosts, getUserStats } from "@/data";
+import { getUserStats, type Post, useFeed, useHomeRegion } from "@/data";
 import { ShellScreen } from "@/shell/ShellScreen";
 import { useOnboarding } from "@/state/onboarding";
 import { alpha, font, type Palette, useStyles, useTheme } from "@/theme";
@@ -16,7 +15,6 @@ type Tone = "blue" | "violet" | "teal";
 
 /** Avatar accent per regional post, in order (Figma). */
 const POST_TONES: Tone[] = ["blue", "violet"];
-const POSTS = getRegionalPosts().map((post, index) => ({ ...post, color: POST_TONES[index % POST_TONES.length] }));
 /** Accent per stat tile, in order (Figma). */
 const STAT_TONES: Tone[] = ["blue", "teal", "violet"];
 const STATS = getUserStats().map((stat, index) => ({ ...stat, color: STAT_TONES[index % STAT_TONES.length] }));
@@ -25,10 +23,10 @@ function toneColor(colors: Palette, tone: Tone) {
   return tone === "blue" ? colors.tertiary : tone === "teal" ? colors.primary : colors.secondary;
 }
 
-function PostCard({ post }: { post: (typeof POSTS)[number] }) {
+function PostCard({ post, tone }: { post: Post; tone: Tone }) {
   const s = useStyles(createStyles);
   const { colors } = useTheme();
-  const accent = post.color === "violet" ? colors.secondary : colors.primary;
+  const accent = tone === "violet" ? colors.secondary : colors.primary;
 
   return (
     <Gradient colors={colors.surfaceGradient} angle={145} locations={colors.surfaceGradient.length === 3 ? [0, 0.62, 1] : undefined} style={s.postCard}>
@@ -39,7 +37,7 @@ function PostCard({ post }: { post: (typeof POSTS)[number] }) {
         <View style={s.postIdentity}>
           <AppText style={s.postName}>{post.name}</AppText>
           <AppText style={s.postDetails} numberOfLines={1}>
-            {post.details}
+            {[post.object, post.gear, post.time].filter(Boolean).join(" · ")}
           </AppText>
         </View>
         <Tap style={s.postMenu} accessibilityLabel={`More from ${post.name}`}>
@@ -49,20 +47,24 @@ function PostCard({ post }: { post: (typeof POSTS)[number] }) {
         </Tap>
       </View>
 
-      <AppText style={s.postCopy}>{post.text}</AppText>
-      <View style={s.postImage}>
-        <Photo uri={post.image} label={post.imageAlt} style={StyleSheet.absoluteFill} />
-        <Gradient
-          colors={["rgba(0, 0, 0, 0.56)", "rgba(0, 0, 0, 0)"]}
-          locations={[0, 0.55]}
-          angle={0}
-          style={StyleSheet.absoluteFill}
-        />
-        <View style={s.imageLocation}>
-          <Icon icon={MapPin} size={11} color={colors.white} />
-          <AppText style={s.imageLocationLabel}>DFW AREA</AppText>
+      <AppText style={s.postCopy}>{post.caption}</AppText>
+      {post.image && (
+        <View style={s.postImage}>
+          <Photo uri={post.image} label={post.imageAlt} style={StyleSheet.absoluteFill} />
+          <Gradient
+            colors={["rgba(0, 0, 0, 0.56)", "rgba(0, 0, 0, 0)"]}
+            locations={[0, 0.55]}
+            angle={0}
+            style={StyleSheet.absoluteFill}
+          />
+          {post.region !== "" && (
+            <View style={s.imageLocation}>
+              <Icon icon={MapPin} size={11} color={colors.white} />
+              <AppText style={s.imageLocationLabel}>{post.region.toUpperCase()}</AppText>
+            </View>
+          )}
         </View>
-      </View>
+      )}
 
       <View style={s.postActions}>
         <Tap style={s.postAction} accessibilityLabel={`Like ${post.name}'s observation`}>
@@ -86,7 +88,9 @@ export function HomeScreen() {
   const { colors } = useTheme();
   const router = useRouter();
   const { showFirstSessionPrompt, dismissFirstSessionPrompt } = useOnboarding();
-  const [loaded, setLoaded] = useState(false);
+  const feed = useFeed("Region");
+  const homeRegion = useHomeRegion();
+  const posts = feed.items.slice(0, POST_TONES.length);
   const openStarmap = () => router.navigate("/starmap");
 
   return (
@@ -162,30 +166,25 @@ export function HomeScreen() {
       )}
 
       <View style={s.regionalFeed}>
-        <View style={s.sectionHeading}>
-          <AppText style={s.sectionLabel}>FROM YOUR REGION</AppText>
-          <View style={s.regionPulse}>
-            <Icon icon={Sparkles} size={12} color={colors.primary} />
-            <AppText style={s.regionPulseLabel}>18 active</AppText>
-          </View>
-        </View>
+        <AppText style={[s.sectionLabel, s.sectionHeading]}>{homeRegion === null ? "RECENT POSTS" : "FROM YOUR REGION"}</AppText>
 
-        <ListStateBoundary count={POSTS.length} skeletons={2}>
+        <ListStateBoundary
+          status={feed.status}
+          onRetry={feed.retry}
+          count={posts.length}
+          skeletons={2}
+          emptyTitle="No observations shared yet"
+          emptyMessage="When observers share what they saw, the latest posts appear here."
+        >
           <View style={s.postList}>
-            {POSTS.map((post) => (
-              <PostCard post={post} key={post.name} />
+            {posts.map((post, index) => (
+              <PostCard post={post} tone={POST_TONES[index]} key={post.id} />
             ))}
           </View>
+          <Tap style={s.seeAll} accessibilityRole="link" onPress={() => router.navigate("/community")}>
+            <AppText style={[s.buttonLabel, { color: colors.secondary }]}>See all in Community</AppText>
+          </Tap>
         </ListStateBoundary>
-
-        <Tap
-          style={[s.loadMore, loaded && s.loadMoreDisabled]}
-          disabled={loaded}
-          accessibilityState={{ disabled: loaded }}
-          onPress={() => setLoaded(true)}
-        >
-          <AppText style={[s.buttonLabel, { color: colors.secondary }]}>{loaded ? "You’re all caught up" : "Load more"}</AppText>
-        </Tap>
       </View>
     </ShellScreen>
   );
@@ -313,9 +312,7 @@ const createStyles = (c: Palette) =>
       justifyContent: "center",
     },
     regionalFeed: { marginTop: 30 },
-    sectionHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 12 },
-    regionPulse: { flexDirection: "row", alignItems: "center", gap: 5 },
-    regionPulseLabel: { ...font(10, 500), color: c.primary },
+    sectionHeading: { marginBottom: 12 },
     postList: { gap: 12 },
     postCard: { padding: 15, overflow: "hidden", borderWidth: 1, borderColor: c.line, borderRadius: 20 },
     postHeader: { flexDirection: "row", alignItems: "center" },
@@ -324,7 +321,7 @@ const createStyles = (c: Palette) =>
     postIdentity: { flex: 1, marginLeft: 10 },
     postName: { ...font(12, 650) },
     postDetails: { ...font(9), marginTop: 3, color: c.textMuted },
-    postMenu: { width: 30, height: 30, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 2 },
+    postMenu: { width: 32, height: 32, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 2 },
     postMenuDot: { width: 3, height: 3, borderRadius: 2, backgroundColor: c.textMuted },
     postCopy: { ...font(12, 400, { leading: 1.55 }), marginTop: 13 },
     postImage: { height: 160, marginTop: 13, overflow: "hidden", borderRadius: 15, backgroundColor: c.background },
@@ -334,7 +331,7 @@ const createStyles = (c: Palette) =>
     postAction: { minHeight: 32, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 8 },
     postActionLabel: { ...font(10), color: c.textMuted },
     bookmark: { marginLeft: "auto", paddingHorizontal: 7 },
-    loadMore: {
+    seeAll: {
       width: "100%",
       minHeight: 44,
       marginTop: 14,
@@ -345,5 +342,4 @@ const createStyles = (c: Palette) =>
       borderRadius: 999,
       backgroundColor: alpha(c.secondary, 0.05),
     },
-    loadMoreDisabled: { opacity: 0.65 },
   });
