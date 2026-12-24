@@ -5,7 +5,6 @@ import {
   Camera,
   Check,
   ChevronLeft,
-  ChevronRight,
   Heart,
   ImagePlus,
   MapPin,
@@ -17,7 +16,7 @@ import {
   UserPlus,
   X,
 } from "lucide-react-native";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from "react-native";
 import Animated, { useAnimatedKeyboard, useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -25,7 +24,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ShellHeader } from "@/shell/ShellHeader";
 import { ShellScreen } from "@/shell/ShellScreen";
 import { useConnectivity } from "@/state/connectivity";
-import { buildEventPost, EVENT_POST_ID, getCommunityPosts, getGalleryPhotos, getReplies, type FeedSegment, type Post } from "@/data";
+import { buildEventPost, EVENT_POST_ID, type FeedSegment, type Post, useFeed, useHomeRegion } from "@/data";
 import { alpha, font, type Palette, useStyles, useTheme } from "@/theme";
 import { ListStateBoundary } from "@/ui/ListStateBoundary";
 import { Photo } from "@/ui/Photo";
@@ -35,11 +34,16 @@ import { InitialsAvatar, QueuedSyncLabel, SectionLabel, Sheet, SubHeader } from 
 type CommunityView = "feed" | "search" | "detail" | "profile";
 type ProfileTab = "Sessions" | "Gallery" | "Posts";
 
-const POSTS = getCommunityPosts();
-const REPLIES = getReplies();
-
 const FILTERS = ["Equipment model", "Object", "Region", "Photo type"];
-const PAGE_SIZE = 2;
+
+const EMPTY_FEED: Record<FeedSegment, { title: string; message: string }> = {
+  Region: {
+    title: "No observations here yet",
+    message: "When observers share what they saw, from first looks at the Moon to faint galaxies, their posts appear here.",
+  },
+  Following: { title: "Nothing from people you follow yet", message: "Posts from observers you follow appear here, newest first." },
+  Saved: { title: "No saved posts yet", message: "Posts you save are kept here, handy when you plan your next session." },
+};
 
 function useTabBarTop() {
   const insets = useSafeAreaInsets();
@@ -74,19 +78,19 @@ function PostCard({
 }) {
   const s = useStyles(createStyles);
   const { colors, resolvedTheme } = useTheme();
-  const [liked, setLiked] = useState(false);
+  const [liked, setLiked] = useState(post.liked);
   const [saved, setSaved] = useState(post.saved);
 
   return (
     <Gradient colors={colors.surfaceGradient} angle={145} style={s.postCard}>
       <View style={s.postHeader}>
         <CommunityAvatar post={post} onPress={onOpenProfile} />
-        <Tap style={s.author} onPress={onOpenProfile} accessibilityLabel={`${post.name}, ${post.object}`}>
+        <Tap style={s.author} onPress={onOpenProfile} accessibilityLabel={[post.name, post.object].filter(Boolean).join(", ")}>
           <AppText style={s.authorName} numberOfLines={1}>
             {post.name}
           </AppText>
           <AppText style={s.authorMeta} numberOfLines={1}>
-            {post.object} · {post.gear} · {post.time}
+            {[post.object, post.gear, post.time].filter(Boolean).join(" · ")}
           </AppText>
         </Tap>
         {post.id === EVENT_POST_ID && <QueuedSyncLabel />}
@@ -95,24 +99,26 @@ function PostCard({
         </Tap>
       </View>
 
-      <Tap
-        style={[s.postImage, { height: imageHeight }]}
-        accessibilityLabel={`Open ${post.name}'s post about ${post.object}`}
-        onPress={onOpenPost}
-      >
-        <Photo uri={post.image} label={post.imageAlt} style={StyleSheet.absoluteFill} />
-        <Gradient colors={["rgba(0, 0, 0, 0.5)", "rgba(0, 0, 0, 0)"]} locations={[0, 0.48]} angle={0} style={StyleSheet.absoluteFill} />
-        <AppText style={[s.imageLabel, resolvedTheme === "red" && { color: colors.textPrimary }]}>{post.object.toUpperCase()}</AppText>
-      </Tap>
+      {post.image && (
+        <Tap
+          style={[s.postImage, { height: imageHeight }]}
+          accessibilityLabel={post.object ? `Open ${post.name}'s post about ${post.object}` : `Open ${post.name}'s post`}
+          onPress={onOpenPost}
+        >
+          <Photo uri={post.image} label={post.imageAlt} style={StyleSheet.absoluteFill} />
+          <Gradient colors={["rgba(0, 0, 0, 0.5)", "rgba(0, 0, 0, 0)"]} locations={[0, 0.48]} angle={0} style={StyleSheet.absoluteFill} />
+          <AppText style={[s.imageLabel, resolvedTheme === "red" && { color: colors.textPrimary }]}>{post.object.toUpperCase()}</AppText>
+        </Tap>
+      )}
 
       <Tap onPress={onOpenPost}>
-        <AppText style={s.caption}>{post.caption}</AppText>
+        <AppText style={[s.caption, !post.image && s.captionNoPhoto]}>{post.caption}</AppText>
       </Tap>
 
       <View style={s.postActions}>
         <Tap style={s.postAction} accessibilityState={{ selected: liked }} accessibilityLabel="Like" onPress={() => setLiked((v) => !v)}>
           <Icon icon={Heart} size={17} color={liked ? colors.secondary : colors.textMuted} fill={liked ? colors.secondary : "none"} />
-          <AppText style={[s.postActionLabel, liked && { color: colors.secondary }]}>{post.likes + (liked ? 1 : 0)}</AppText>
+          <AppText style={[s.postActionLabel, liked && { color: colors.secondary }]}>{post.likes + Number(liked) - Number(post.liked)}</AppText>
         </Tap>
         <Tap style={s.postAction} accessibilityLabel="Comments" onPress={onOpenPost}>
           <Icon icon={MessageCircle} size={17} color={colors.textMuted} />
@@ -197,7 +203,7 @@ function QuickShareSheet({ visible, onClose }: { visible: boolean; onClose: () =
   );
 }
 
-function PostDetail({ post, onBack, onOpenProfile }: { post: Post; onBack: () => void; onOpenProfile: (name: string) => void }) {
+function PostDetail({ post, onBack, onOpenProfile }: { post: Post; onBack: () => void; onOpenProfile: () => void }) {
   const s = useStyles(createStyles);
   const { colors } = useTheme();
   const tabBarTop = useTabBarTop();
@@ -217,40 +223,15 @@ function PostDetail({ post, onBack, onOpenProfile }: { post: Post; onBack: () =>
       <ShellHeader title="Community" />
       <ScrollView contentContainerStyle={[s.content, { paddingBottom: tabBarTop + 90 }]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         <SubHeader eyebrow="COMMUNITY" title="Observation" onBack={onBack} />
-        <PostCard post={post} imageHeight={258} onOpenProfile={() => onOpenProfile(post.name)} />
+        <PostCard post={post} imageHeight={258} onOpenProfile={onOpenProfile} />
 
         <View style={s.thread}>
           <View style={s.rowHeading}>
             <SectionLabel>DISCUSSION</SectionLabel>
-            <AppText style={s.small}>{post.comments} replies</AppText>
+            <AppText style={s.small}>{post.comments} {post.comments === 1 ? "reply" : "replies"}</AppText>
           </View>
-          {REPLIES.map((item) => (
-            <View key={item.id} style={[s.reply, item.depth > 0 && s.replyNested]}>
-              <Tap accessibilityLabel={`Open ${item.name}'s profile`} onPress={() => onOpenProfile(item.name)}>
-                <View style={s.replyAvatarRing}>
-                  <InitialsAvatar initials={item.initials} size={31} tone="secondary" fontSize={8} />
-                </View>
-              </Tap>
-              <View style={s.flex}>
-                <View style={s.replyMeta}>
-                  <Tap onPress={() => onOpenProfile(item.name)}>
-                    <AppText style={s.replyAuthor}>{item.name}</AppText>
-                  </Tap>
-                  <AppText style={s.replyTime}>{item.time}</AppText>
-                </View>
-                <AppText style={s.replyText}>{item.text}</AppText>
-                <View style={s.replyActions}>
-                  <Tap style={s.replyAction} accessibilityLabel={`Like reply, ${item.likes} likes`}>
-                    <Icon icon={Heart} size={12} color={colors.textMuted} />
-                    <AppText style={s.tiny}>{item.likes}</AppText>
-                  </Tap>
-                  <Tap style={s.replyAction}>
-                    <AppText style={s.tiny}>Reply</AppText>
-                  </Tap>
-                </View>
-              </View>
-            </View>
-          ))}
+          {/* shortcut: shows the count only, C3 lists the replies themselves */}
+          <AppText style={s.small}>{post.comments ? "Reading replies in the app is coming soon." : "No replies yet."}</AppText>
           {replySent && (
             <View style={s.replySent}>
               <Icon icon={Check} size={13} color={colors.primary} />
@@ -286,7 +267,6 @@ function UserProfile({ post, onBack, onOpenPost }: { post: Post; onBack: () => v
   const { width } = useWindowDimensions();
   const [following, setFollowing] = useState(post.following);
   const [tab, setTab] = useState<ProfileTab>("Gallery");
-  const gallery = [post.image, ...getGalleryPhotos()];
   const tile = (width - 40 - 8) / 3;
 
   return (
@@ -298,10 +278,12 @@ function UserProfile({ post, onBack, onOpenPost }: { post: Post; onBack: () => v
         <CommunityAvatar post={post} large />
         <View style={s.profileName}>
           <AppText style={s.profileNameText}>{post.name}</AppText>
-          <View style={s.profileLocation}>
-            <Icon icon={MapPin} size={11} color={colors.textMuted} />
-            <AppText style={s.small}>{post.location}</AppText>
-          </View>
+          {post.location !== "" && (
+            <View style={s.profileLocation}>
+              <Icon icon={MapPin} size={11} color={colors.textMuted} />
+              <AppText style={s.small}>{post.location}</AppText>
+            </View>
+          )}
         </View>
         <Tap
           style={[s.followButton, following && s.followButtonFollowing]}
@@ -311,41 +293,19 @@ function UserProfile({ post, onBack, onOpenPost }: { post: Post; onBack: () => v
           <Icon icon={following ? Check : UserPlus} size={14} color={following ? colors.primary : colors.background} />
           <AppText style={[s.followLabel, following && { color: colors.primary }]}>{following ? "Following" : "Follow"}</AppText>
         </Tap>
-        <AppText style={s.bio}>
-          Backyard observer, patient galaxy hunter, and always happy to compare notes with another curious stargazer.
-        </AppText>
-        <View style={s.followStats}>
-          {[
-            ["1.8K", "Followers"],
-            ["312", "Following"],
-            ["86", "Sessions"],
-          ].map(([value, label]) => (
-            <View key={label} style={s.followStat}>
-              <AppText style={s.followStatValue}>{value}</AppText>
-              <AppText style={s.followStatLabel}>{label.toUpperCase()}</AppText>
-            </View>
-          ))}
-        </View>
       </View>
 
-      <View style={s.gearSection}>
-        <View style={s.rowHeading}>
+      {post.gear !== "" && (
+        <View style={s.gearSection}>
           <SectionLabel>GEAR</SectionLabel>
-          <AppText style={s.small}>3 items</AppText>
-        </View>
-        <View style={s.gearList}>
-          <View style={s.gearChip}>
-            <Icon icon={Telescope} size={13} color={colors.primary} />
-            <AppText style={s.chipText}>{post.gear}</AppText>
-          </View>
-          <View style={s.gearChip}>
-            <AppText style={s.chipText}>25mm Plössl</AppText>
-          </View>
-          <View style={s.gearChip}>
-            <AppText style={s.chipText}>UHC Filter</AppText>
+          <View style={s.gearList}>
+            <View style={s.gearChip}>
+              <Icon icon={Telescope} size={13} color={colors.primary} />
+              <AppText style={s.chipText}>{post.gear}</AppText>
+            </View>
           </View>
         </View>
-      </View>
+      )}
 
       <View style={s.profileTabs}>
         {(["Sessions", "Gallery", "Posts"] as ProfileTab[]).map((item) => (
@@ -361,29 +321,22 @@ function UserProfile({ post, onBack, onOpenPost }: { post: Post; onBack: () => v
         ))}
       </View>
 
+      {/* shortcut: built from the one post that was opened, C3 loads the author's own profile */}
       {tab === "Gallery" && (
         <View style={s.gallery} accessibilityLabel={`${post.name}'s gallery`}>
-          {gallery.map((image, index) => (
-            <Tap key={`${image}-${index}`} onPress={onOpenPost} accessibilityLabel={`Night-sky observation ${index + 1}`}>
-              <Photo uri={image} label={`Night-sky observation ${index + 1}`} style={[s.galleryTile, { width: tile, height: tile }]} />
+          <ListStateBoundary count={post.image ? 1 : 0} emptyTitle="No photo with this post" emptyMessage="Plenty of good observing never touches a camera.">
+            <Tap onPress={onOpenPost} accessibilityLabel={post.imageAlt}>
+              <Photo uri={post.image} label={post.imageAlt} style={[s.galleryTile, { width: tile, height: tile }]} />
             </Tap>
-          ))}
+          </ListStateBoundary>
         </View>
       )}
 
       {tab === "Sessions" && (
-        <View style={s.sessionList}>
-          {["Pleiades from Grapevine", "Orion winter survey", "Jupiter transit"].map((session, index) => (
-            <Tap key={session} style={s.sessionRow}>
-              <View style={s.flex}>
-                <AppText style={s.sessionTitle}>{session}</AppText>
-                <AppText style={s.tiny}>
-                  {8 - index * 2} objects · {index + 1} week ago
-                </AppText>
-              </View>
-              <Icon icon={ChevronRight} size={17} color={colors.textMuted} />
-            </Tap>
-          ))}
+        <View style={s.gallery}>
+          <ListStateBoundary count={0} emptyTitle="Sessions are private for now" emptyMessage="Observing logs aren’t shown on profiles yet.">
+            {null}
+          </ListStateBoundary>
         </View>
       )}
 
@@ -404,28 +357,31 @@ export function CommunityScreen() {
   const params = useLocalSearchParams<{ eventPost?: string; caption?: string }>();
   const [view, setView] = useState<CommunityView>("feed");
   const [segment, setSegment] = useState<FeedSegment>("Region");
-  const [selectedPost, setSelectedPost] = useState(POSTS[0]);
-  const [profilePost, setProfilePost] = useState(POSTS[0]);
-  const [loadedMore, setLoadedMore] = useState(false);
+  const [selectedPost, setSelectedPost] = useState<Post | null>(null);
   const [query, setQuery] = useState("");
   const [activeFilter, setActiveFilter] = useState("");
   const [quickShareOpen, setQuickShareOpen] = useState(false);
 
-  const feedPosts = useMemo(
-    () => (params.eventPost === "1" ? [buildEventPost(params.caption), ...POSTS] : POSTS),
-    [params.eventPost, params.caption],
-  );
-  const segmentPosts = useMemo(() => {
-    if (segment === "Following") return feedPosts.filter((post) => post.following);
-    if (segment === "Saved") return feedPosts.filter((post) => post.saved);
-    return feedPosts;
-  }, [feedPosts, segment]);
-  const visiblePosts = loadedMore ? segmentPosts : segmentPosts.slice(0, PAGE_SIZE);
-  const allCaughtUp = loadedMore || segmentPosts.length <= PAGE_SIZE;
+  const { isOnline } = useConnectivity();
+  const homeRegion = useHomeRegion();
+  const feed = useFeed(segment);
+  // Stand-in until C2 really posts it, so it sits on top of the feed even when the feed itself can't load.
+  const eventPosts = params.eventPost === "1" && segment === "Region" ? [buildEventPost(params.caption)] : [];
+  const regionLabel = homeRegion === null ? "ALL REGIONS" : (homeRegion?.toUpperCase() ?? "YOUR REGION");
+  const feedLabel = segment === "Region" ? regionLabel : segment === "Following" ? "PEOPLE YOU FOLLOW" : "SAVED POSTS";
+  const loadMoreLabel = !feed.hasMore
+    ? "You’re all caught up"
+    : !isOnline
+      ? "Reconnect to load more"
+      : feed.loadingMore
+        ? "Loading…"
+        : "Load more";
+  const loadMoreDisabled = !feed.hasMore || !isOnline || feed.loadingMore;
 
-  const searchResults = feedPosts.filter((post) => {
+  // shortcut: searches only the posts already loaded in this segment, C4 searches on the server
+  const searchResults = [...eventPosts, ...feed.items].filter((post) => {
     const searchMatch = `${post.name} ${post.object} ${post.gear} ${post.region}`.toLowerCase().includes(query.toLowerCase());
-    if (activeFilter === "Region") return searchMatch && post.region === "DFW";
+    if (activeFilter === "Region") return searchMatch && (!homeRegion || post.region === homeRegion);
     if (activeFilter === "Photo type") return searchMatch && ["Tracked", "Stacked"].includes(post.photoType);
     if (activeFilter === "Object") return searchMatch && post.object.toLowerCase().includes(query.toLowerCase());
     return searchMatch;
@@ -436,21 +392,15 @@ export function CommunityScreen() {
     setView("detail");
   };
   const openProfile = (post: Post) => {
-    setProfilePost(post);
+    setSelectedPost(post);
     setView("profile");
   };
 
-  if (view === "detail") {
-    return (
-      <PostDetail
-        post={selectedPost}
-        onBack={() => setView("feed")}
-        onOpenProfile={(name) => openProfile(POSTS.find((candidate) => candidate.name === name) ?? selectedPost)}
-      />
-    );
+  if (view === "detail" && selectedPost) {
+    return <PostDetail post={selectedPost} onBack={() => setView("feed")} onOpenProfile={() => openProfile(selectedPost)} />;
   }
-  if (view === "profile") {
-    return <UserProfile post={profilePost} onBack={() => setView("feed")} onOpenPost={() => openPost(profilePost)} />;
+  if (view === "profile" && selectedPost) {
+    return <UserProfile post={selectedPost} onBack={() => setView("feed")} onOpenPost={() => openPost(selectedPost)} />;
   }
 
   return (
@@ -495,9 +445,11 @@ export function CommunityScreen() {
               <AppText style={s.small}>{searchResults.length} observations</AppText>
             </View>
             <ListStateBoundary
+              status={eventPosts.length ? "ready" : feed.status}
+              onRetry={feed.retry}
               count={searchResults.length}
               emptyTitle="No matching observations"
-              emptyMessage="Try removing a filter or searching a different object."
+              emptyMessage="Search covers the posts loaded in your feed so far. Try another object, or load more posts first."
             >
               <View style={s.feed}>
                 {searchResults.map((post) => (
@@ -518,10 +470,7 @@ export function CommunityScreen() {
                       style={[s.segment, active && s.segmentActive]}
                       accessibilityRole="tab"
                       accessibilityState={{ selected: active }}
-                      onPress={() => {
-                        setSegment(item);
-                        setLoadedMore(false);
-                      }}
+                      onPress={() => setSegment(item)}
                     >
                       <AppText style={[s.segmentLabel, active && { color: colors.background }]}>{item}</AppText>
                     </Tap>
@@ -536,27 +485,38 @@ export function CommunityScreen() {
             <View style={s.regionLabel}>
               <View style={s.regionLeft}>
                 <View style={s.regionDot} />
-                <AppText style={s.regionText}>DFW AREA</AppText>
+                <AppText style={s.regionText}>{feedLabel}</AppText>
               </View>
-              <AppText style={s.small}>{segment === "Region" ? "42 active tonight" : `${segmentPosts.length} posts`}</AppText>
             </View>
 
-            <ListStateBoundary count={visiblePosts.length} skeletons={2} emptyTitle={`No ${segment.toLowerCase()} posts yet`}>
-              <View style={s.feed}>
-                {visiblePosts.map((post) => (
+            <View style={s.feed}>
+              {eventPosts.map((post) => (
+                <PostCard key={post.id} post={post} onOpenPost={() => openPost(post)} onOpenProfile={() => openProfile(post)} />
+              ))}
+              <ListStateBoundary
+                status={feed.status}
+                onRetry={feed.retry}
+                count={eventPosts.length + feed.items.length}
+                skeletons={2}
+                emptyTitle={EMPTY_FEED[segment].title}
+                emptyMessage={EMPTY_FEED[segment].message}
+              >
+                {feed.items.map((post) => (
                   <PostCard key={post.id} post={post} onOpenPost={() => openPost(post)} onOpenProfile={() => openProfile(post)} />
                 ))}
-              </View>
-            </ListStateBoundary>
+              </ListStateBoundary>
+            </View>
 
-            <Tap
-              style={[s.loadMore, allCaughtUp && s.loadMoreDisabled]}
-              disabled={allCaughtUp}
-              accessibilityState={{ disabled: allCaughtUp }}
-              onPress={() => setLoadedMore(true)}
-            >
-              <AppText style={s.loadMoreLabel}>{allCaughtUp ? "You’re all caught up" : "Load more"}</AppText>
-            </Tap>
+            {feed.status === "ready" && feed.items.length > 0 && (
+              <Tap
+                style={[s.loadMore, loadMoreDisabled && s.loadMoreDisabled]}
+                disabled={loadMoreDisabled}
+                accessibilityState={{ disabled: loadMoreDisabled, busy: feed.loadingMore }}
+                onPress={feed.loadMore}
+              >
+                <AppText style={s.loadMoreLabel}>{loadMoreLabel}</AppText>
+              </Tap>
+            )}
           </>
         )}
       </ShellScreen>
@@ -573,10 +533,8 @@ export function CommunityScreen() {
 const createStyles = (c: Palette) =>
   StyleSheet.create({
     fill: { flex: 1 },
-    flex: { flex: 1, minWidth: 0 },
     content: { paddingTop: 10, paddingHorizontal: 20 },
     small: { ...font(8), color: c.textMuted },
-    tiny: { ...font(7), color: c.textMuted },
     chipText: { ...font(8), color: c.textMuted },
     rowHeading: { marginBottom: 10, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
     avatarRing: { borderWidth: 1, borderColor: alpha(c.primary, 0.42), borderRadius: 999 },
@@ -595,10 +553,11 @@ const createStyles = (c: Palette) =>
     author: { flex: 1, minWidth: 0, gap: 4 },
     authorName: { ...font(11, 650) },
     authorMeta: { ...font(8), color: c.textMuted },
-    more: { width: 30, height: 30, alignItems: "center", justifyContent: "center" },
+    more: { width: 32, height: 32, alignItems: "center", justifyContent: "center" },
     postImage: { width: "100%", overflow: "hidden", backgroundColor: c.background },
     imageLabel: { ...font(8, 650, { tracking: 0.1 }), position: "absolute", left: 12, bottom: 11, color: c.white },
     caption: { ...font(10, 400, { leading: 1.55 }), paddingTop: 12, paddingHorizontal: 13, paddingBottom: 6 },
+    captionNoPhoto: { paddingTop: 2 },
     postActions: { minHeight: 43, flexDirection: "row", alignItems: "center", gap: 2, paddingTop: 3, paddingHorizontal: 8, paddingBottom: 7 },
     postAction: { minHeight: 32, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 8 },
     postActionLabel: { ...font(9), color: c.textMuted },
@@ -688,7 +647,7 @@ const createStyles = (c: Palette) =>
     filterScroller: { marginTop: 11, marginBottom: 18, marginHorizontal: -20 },
     filterChips: { gap: 6, paddingHorizontal: 20 },
     filterChip: {
-      minHeight: 30,
+      minHeight: 32,
       justifyContent: "center",
       paddingHorizontal: 10,
       borderWidth: 1,
@@ -698,15 +657,6 @@ const createStyles = (c: Palette) =>
     },
     filterChipActive: { borderColor: c.secondary, backgroundColor: alpha(c.secondary, 0.07) },
     thread: { marginTop: 22 },
-    reply: { flexDirection: "row", gap: 9, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: c.line },
-    replyNested: { marginLeft: 39 },
-    replyAvatarRing: { borderWidth: 1, borderColor: alpha(c.secondary, 0.38), borderRadius: 999 },
-    replyMeta: { flexDirection: "row", alignItems: "center" },
-    replyAuthor: { ...font(9, 650) },
-    replyTime: { ...font(7), marginLeft: 6, color: c.textMuted },
-    replyText: { ...font(10, 400, { leading: 1.55 }), marginTop: 6, color: c.textMuted },
-    replyActions: { marginTop: 6, flexDirection: "row", gap: 12 },
-    replyAction: { minHeight: 24, flexDirection: "row", alignItems: "center", gap: 4 },
     replySent: {
       minHeight: 35,
       marginTop: 10,
@@ -740,7 +690,7 @@ const createStyles = (c: Palette) =>
       shadowOffset: { width: 0, height: 10 },
     },
     composerInput: { ...font(9), flex: 1, minWidth: 0, minHeight: 40, color: c.textPrimary },
-    composerSend: { width: 31, height: 31, alignItems: "center", justifyContent: "center", borderRadius: 16, backgroundColor: c.primary },
+    composerSend: { width: 32, height: 32, alignItems: "center", justifyContent: "center", borderRadius: 16, backgroundColor: c.primary },
     hero: { padding: 18, overflow: "hidden", borderWidth: 1, borderColor: c.line, borderRadius: 20, backgroundColor: c.surface },
     profileName: { marginTop: 12 },
     profileNameText: { ...font(20, 650, { tracking: -0.035 }) },
@@ -761,13 +711,8 @@ const createStyles = (c: Palette) =>
     },
     followButtonFollowing: { backgroundColor: "transparent" },
     followLabel: { ...font(9, 650), color: c.background },
-    bio: { ...font(10, 400, { leading: 1.6 }), marginTop: 14, color: c.textMuted },
-    followStats: { marginTop: 15, flexDirection: "row", paddingTop: 14, borderTopWidth: 1, borderTopColor: c.line },
-    followStat: { flex: 1, alignItems: "center", gap: 4 },
-    followStatValue: { ...font(16, 650), color: c.primary },
-    followStatLabel: { ...font(7), color: c.textMuted },
     gearSection: { marginTop: 12, padding: 15, borderWidth: 1, borderColor: c.line, borderRadius: 18, backgroundColor: alpha(c.surface, 0.75) },
-    gearList: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+    gearList: { marginTop: 10, flexDirection: "row", flexWrap: "wrap", gap: 6 },
     gearChip: {
       minHeight: 29,
       flexDirection: "row",
@@ -783,20 +728,8 @@ const createStyles = (c: Palette) =>
     profileTab: { flex: 1, minHeight: 44, alignItems: "center", justifyContent: "center", borderBottomWidth: 2, borderBottomColor: "transparent" },
     profileTabActive: { borderBottomColor: c.primary },
     profileTabLabel: { ...font(9, 600), color: c.textMuted },
-    gallery: { marginTop: 10, flexDirection: "row", flexWrap: "wrap", gap: 4 },
+    gallery: { marginTop: 10 },
     galleryTile: { borderRadius: 8, backgroundColor: c.surface },
-    sessionList: { marginTop: 10, gap: 7 },
-    sessionRow: {
-      minHeight: 57,
-      flexDirection: "row",
-      alignItems: "center",
-      paddingHorizontal: 12,
-      borderWidth: 1,
-      borderColor: c.line,
-      borderRadius: 14,
-      backgroundColor: alpha(c.surface, 0.75),
-    },
-    sessionTitle: { ...font(9, 600), marginBottom: 4 },
     sheetHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
     sheetTitle: { ...font(22, 650, { tracking: -0.035 }), marginTop: 4 },
     sheetClose: { width: 36, height: 36, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: c.line, borderRadius: 18 },
