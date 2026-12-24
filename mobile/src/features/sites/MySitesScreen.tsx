@@ -1,10 +1,9 @@
-import { Check, ChevronRight, MapPin, MapPinned, Navigation, Plus } from "lucide-react-native";
+import { Check, MapPin, MapPinned, Navigation, Plus, Trash2 } from "lucide-react-native";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { ShellScreen } from "@/shell/ShellScreen";
-import { getSuggestedSite } from "@/data";
-import { usePlanning } from "@/state/planning";
+import { addSite, getSuggestedSite, milesBetween, removeSite, usePlace, useSavedSites } from "@/data";
 import { alpha, font, mix, type Palette, useStyles, useTheme } from "@/theme";
 import { ListStateBoundary } from "@/ui/ListStateBoundary";
 import { AppText, Gradient, Icon, Tap } from "@/ui/primitives";
@@ -38,9 +37,22 @@ function MapThumbnail({ index }: { index: number }) {
 export function MySitesScreen() {
   const s = useStyles(createStyles);
   const { colors } = useTheme();
-  const { sites, addSite } = usePlanning();
+  const { items: sites, status, retry } = useSavedSites();
+  const { place } = usePlace();
   const [showSuggestion, setShowSuggestion] = useState(false);
-  const isAdded = sites.some((site) => site.id === SUGGESTED_SITE.id);
+  /** The site whose removal is waiting for a second tap. */
+  const [removingId, setRemovingId] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const isAdded = sites.some((site) => site.name === SUGGESTED_SITE.name && site.location === SUGGESTED_SITE.location);
+
+  const run = async (write: Promise<void>, failure: string) => {
+    setError("");
+    try {
+      await write;
+    } catch {
+      setError(failure);
+    }
+  };
 
   return (
     <ShellScreen title="My Sites" contentStyle={{ paddingTop: 20 }}>
@@ -64,13 +76,13 @@ export function MySitesScreen() {
             <AppText style={s.siteName} numberOfLines={1}>
               {SUGGESTED_SITE.name}
             </AppText>
-            <AppText style={s.siteLocationText}>{SUGGESTED_SITE.location} · Bortle 2</AppText>
+            <AppText style={s.siteLocationText}>{SUGGESTED_SITE.location} · Bortle {SUGGESTED_SITE.bortle}</AppText>
           </View>
           <Tap
             style={[s.saveButton, isAdded && s.saveButtonDone]}
             disabled={isAdded}
             accessibilityLabel={isAdded ? "Saved" : "Save site"}
-            onPress={() => addSite(SUGGESTED_SITE)}
+            onPress={() => run(addSite(SUGGESTED_SITE), "Couldn’t save this site on your device. Try again.")}
           >
             {isAdded ? (
               <Icon icon={Check} size={16} color={colors.background} />
@@ -81,10 +93,18 @@ export function MySitesScreen() {
         </View>
       )}
 
+      {error !== "" && (
+        <AppText style={s.error} accessibilityRole="alert">
+          {error}
+        </AppText>
+      )}
+
       <ListStateBoundary
         count={sites.length}
+        status={status}
+        onRetry={retry}
         emptyTitle="No saved sites"
-        emptyMessage="Add a dark-sky location to keep its maps available offline."
+        emptyMessage="Add a dark-sky location and it stays on this device, ready offline."
       >
         <View style={s.list} accessibilityLabel="Saved observing sites">
           {sites.map((site, index) => (
@@ -99,16 +119,37 @@ export function MySitesScreen() {
                     <View style={s.siteLocation}>
                       <Icon icon={MapPin} size={10} color={colors.textMuted} />
                       <AppText style={s.siteLocationText}>
-                        {site.location} · {site.distance}
+                        {site.location}
+                        {place.source !== "default" && ` · ${Math.round(milesBetween(place, site))} mi`}
                       </AppText>
                     </View>
                   </View>
-                  <Icon icon={ChevronRight} size={18} color={colors.textMuted} />
+                  <Tap
+                    style={s.removeButton}
+                    accessibilityLabel={`Remove ${site.name}`}
+                    onPress={() => setRemovingId((current) => (current === site.id ? null : site.id))}
+                  >
+                    <Icon icon={Trash2} size={16} color={colors.textMuted} />
+                  </Tap>
                 </View>
                 <View style={s.meta}>
-                  <AppText style={s.bortle}>BORTLE {site.bortle}</AppText>
-                  <AppText style={s.metaText}>Last visited {site.lastVisited}</AppText>
+                  {site.bortle !== null && <AppText style={s.bortle}>BORTLE {site.bortle}</AppText>}
+                  <AppText style={s.metaText}>{site.lastVisited ? `Last visited ${site.lastVisited}` : "Not visited yet"}</AppText>
                 </View>
+                {removingId === site.id && (
+                  <View style={s.confirm}>
+                    <AppText style={s.confirmText}>Remove this site? Sessions logged here stay in your log.</AppText>
+                    <Tap style={s.confirmButton} onPress={() => setRemovingId(null)}>
+                      <AppText style={s.confirmLabel}>Keep</AppText>
+                    </Tap>
+                    <Tap
+                      style={s.confirmButton}
+                      onPress={() => run(removeSite(site.id), "Couldn’t remove this site. Try again.")}
+                    >
+                      <AppText style={[s.confirmLabel, { color: colors.secondary }]}>Remove</AppText>
+                    </Tap>
+                  </View>
+                )}
               </View>
             </Gradient>
           ))}
@@ -117,7 +158,7 @@ export function MySitesScreen() {
 
       <View style={s.offlineNote}>
         <Icon icon={Navigation} size={14} color={colors.primary} />
-        <AppText style={s.offlineNoteText}>Map tiles for saved sites are available offline.</AppText>
+        <AppText style={s.offlineNoteText}>Saved sites are kept on this device and work offline.</AppText>
       </View>
     </ShellScreen>
   );
@@ -162,7 +203,7 @@ const createStyles = (c: Palette) =>
     },
     saveButton: {
       minWidth: 48,
-      minHeight: 31,
+      minHeight: 32,
       alignItems: "center",
       justifyContent: "center",
       paddingHorizontal: 10,
@@ -171,6 +212,12 @@ const createStyles = (c: Palette) =>
     },
     saveButtonDone: { opacity: 0.7 },
     saveLabel: { ...font(9, 650), color: c.background },
+    error: { ...font(10, 500, { leading: 1.45 }), marginTop: 14, color: c.secondary },
+    removeButton: { width: 32, height: 32, alignItems: "center", justifyContent: "center" },
+    confirm: { marginTop: 10, flexDirection: "row", alignItems: "center", gap: 4 },
+    confirmText: { ...font(9, 400, { leading: 1.45 }), flex: 1, color: c.textMuted },
+    confirmButton: { minWidth: 56, minHeight: 44, alignItems: "center", justifyContent: "center" },
+    confirmLabel: { ...font(10, 650), color: c.primary },
     list: { gap: 12, marginTop: 20 },
     card: { overflow: "hidden", borderWidth: 1, borderColor: c.line, borderRadius: 20 },
     map: { height: 105, overflow: "hidden" },

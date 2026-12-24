@@ -1,36 +1,18 @@
-import { useAuth } from "@/state/auth";
-import { getSavedSites, type SavedSite } from "@/data";
-import { createContext, type ReactNode, useContext, useMemo, useState } from "react";
+import { createContext, type ReactNode, useContext, useMemo } from "react";
 
-export type { SavedSite };
-
-const initialSites = getSavedSites();
+import { addSite, type NewSite, type SavedSite, useSavedSites } from "@/data";
 
 type PlanningContextValue = {
   sites: SavedSite[];
-  addSite: (site: SavedSite) => void;
+  /** Resolves once the site is stored on this device; rejects if it could not be. */
+  addSite: (site: NewSite) => Promise<void>;
 };
 
 const PlanningContext = createContext<PlanningContextValue | null>(null);
 
 export function PlanningProvider({ children }: { children: ReactNode }) {
-  const [sites, setSites] = useState<SavedSite[]>(initialSites);
-
-  const userId = useAuth().user?.id ?? null;
-  const [previousUserId, setPreviousUserId] = useState(userId);
-
-  if (previousUserId !== userId) {
-    setPreviousUserId(userId);
-    setSites(initialSites);
-  }
-  const value = useMemo(
-    () => ({
-      sites,
-      addSite: (site: SavedSite) =>
-        setSites((current) => (current.some((saved) => saved.id === site.id) ? current : [site, ...current])),
-    }),
-    [sites],
-  );
+  const { items: sites } = useSavedSites();
+  const value = useMemo(() => ({ sites, addSite }), [sites]);
 
   return <PlanningContext.Provider value={value}>{children}</PlanningContext.Provider>;
 }

@@ -99,9 +99,43 @@ export type Conversation = {
 export type ObservationSession = {
   id: string;
   date: string;
+  /** "" when none was noted. */
   location: string;
   objects: string[];
   gear: string;
+  /** "Moon 31% · Seeing good"; "" when nothing was noted. */
+  conditions: string;
+  notes: string;
+};
+
+/** Stored as JSON in `sessions.conditions`. Leave out what wasn't noted. */
+export type SessionConditions = {
+  /** 0 to 1. */
+  moonIllumination?: number;
+  /** 1 (very poor) to 5 (excellent). */
+  seeing?: number;
+  /** 0 to 1. */
+  cloudCover?: number;
+};
+
+export type NewSession = {
+  observedAt: Date;
+  location: string;
+  /** Where it took place, if that is a saved site. Only its rounded position is stored with the session. */
+  site: SavedSite | null;
+  conditions: SessionConditions;
+  notes: string;
+  /** Ids from useCelestialObjects only: the server refuses any other. */
+  objectIds: string[];
+  gearIds: string[];
+};
+
+/** Reference catalog entry. */
+export type CelestialObject = {
+  id: string;
+  name: string;
+  /** For matchesObject: id, name and aliases. */
+  searchText: string;
 };
 
 /** Local-first (PowerSync `equipment`): gear the user owns. */
@@ -111,26 +145,37 @@ export type GearItem = {
   type: string;
 };
 
+export type NewGear = {
+  name: string;
+  category: string;
+  /** null for custom gear. */
+  catalogId: string | null;
+};
+
 /** Equipment catalog entry (searchable reference database). */
 export type EquipmentModel = {
   id: string;
   brand: string;
   model: string;
+  category: string;
+  /** "" when it has none. */
   aperture: string;
 };
 
-/** Local-first (PowerSync `plans` / sites). */
-export type SavedSite = {
+/** Local-first (PowerSync `sites`). */
+export type SavedSite = Coordinates & {
   id: string;
   name: string;
   location: string;
-  bortle: number;
-  lastVisited: string;
-  distance: string;
+  bortle: number | null;
+  /** null when never visited. */
+  lastVisited: string | null;
 };
 
+export type NewSite = Omit<SavedSite, "id" | "lastVisited">;
+
 /** AI Planner relocation suggestion. */
-export type RelocationSite = {
+export type RelocationSite = Coordinates & {
   id: string;
   name: string;
   location: string;
