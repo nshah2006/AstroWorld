@@ -1,6 +1,8 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 
+import { LAST_PLACE_KEY } from "@/sky/usePlace";
+
 const ONBOARDING_KEY = "astroworld-onboarding";
 const PROMPT_KEY = "astroworld-first-session-prompt";
 
@@ -52,6 +54,7 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
         await AsyncStorage.multiRemove([
           ONBOARDING_KEY,
           PROMPT_KEY,
+          LAST_PLACE_KEY,
         ]);
       },
       showFirstSessionPrompt,

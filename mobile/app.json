@@ -35,7 +35,15 @@
           "imageWidth": 76
         }
       ],
-      "expo-dev-client"
+      "expo-dev-client",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "AstroWorld uses your location to show the sky above you, even without a connection.",
+          "locationAlwaysPermission": false,
+          "locationAlwaysAndWhenInUsePermission": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

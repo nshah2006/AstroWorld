@@ -5,7 +5,8 @@ import { Linking } from "react-native";
 
 import type { Place } from "./positions";
 
-const STORAGE_KEY = "astroworld-last-place";
+/** Cleared on sign-out, so the next person on this device does not inherit it. */
+export const LAST_PLACE_KEY = "astroworld-last-place";
 
 /** `saved`: last position this device knew. `default`: Greenwich, not the user's location. */
 export type SkyPlace = Place & { source: "device" | "saved" | "default" };
@@ -14,7 +15,7 @@ const DEFAULT_PLACE: SkyPlace = { latitude: 51.5, longitude: 0, source: "default
 
 async function readSaved(): Promise<Place | null> {
   try {
-    const { latitude, longitude } = JSON.parse((await AsyncStorage.getItem(STORAGE_KEY)) ?? "{}");
+    const { latitude, longitude } = JSON.parse((await AsyncStorage.getItem(LAST_PLACE_KEY)) ?? "{}");
     return Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180 ? { latitude, longitude } : null;
   } catch {
     return null;
@@ -31,7 +32,7 @@ export function usePlace() {
       // A tenth of a degree (about 10 km) is plenty for the sky, and keeps the exact position off the disk.
       const next = { latitude: Math.round(coords.latitude * 10) / 10, longitude: Math.round(coords.longitude * 10) / 10 };
       setPlace({ ...next, source: "device" });
-      AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next)).catch(() => console.warn("Could not save the last sky location"));
+      AsyncStorage.setItem(LAST_PLACE_KEY, JSON.stringify(next)).catch(() => console.warn("Could not save the last sky location"));
     };
     setStatus("locating");
     try {
