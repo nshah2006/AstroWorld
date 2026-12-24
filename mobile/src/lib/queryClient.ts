@@ -10,7 +10,10 @@ export const queryClient = new QueryClient({ defaultOptions: { queries: { staleT
 // React Native has no browser online/focus events, so TanStack Query needs both wired up. Registered once.
 if (Platform.OS !== "web") {
   onlineManager.setEventListener((setOnline) => {
-    const subscription = Network.addNetworkStateListener((state) => setOnline(state.isConnected !== false));
+    const update = (state: Network.NetworkState) => setOnline(state.isConnected !== false);
+    const subscription = Network.addNetworkStateListener(update);
+    // Android sends no event for the starting state, so an app opened offline would be taken for online.
+    Network.getNetworkStateAsync().then(update, () => {});
     return () => subscription.remove();
   });
   AppState.addEventListener("change", (state) => focusManager.setFocused(state === "active"));
