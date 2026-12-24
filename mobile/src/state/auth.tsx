@@ -2,7 +2,8 @@ import type { Session, User } from "@supabase/supabase-js";
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 
 import { googleSignInConfigured, signInWithGoogle, signOutOfGoogle } from "@/lib/googleAuth";
-import { supabase } from "@/lib/supabase";
+import { queryClient } from "@/lib/queryClient";
+import { readStoredSession, supabase } from "@/lib/supabase";
 
 type AuthResult = { error: string | null };
 /** `needsConfirmation`: account created but email must be confirmed before a session exists. */
@@ -29,14 +30,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    // Restores the session saved in AsyncStorage (works offline; refresh happens when back online).
-    supabase.auth
-      .getSession()
-      .then(({ data }) => setSession(data.session))
-      .catch((error) => console.warn("Could not restore auth session", error))
-      .finally(() => setLoading(false));
+    const restore = () =>
+      readStoredSession()
+        .then(setSession)
+        .catch((error) => console.warn("Could not restore auth session", error))
+        .finally(() => setLoading(false));
 
-    const { data } = supabase.auth.onAuthStateChange((_event, next) => setSession(next));
+    // Who is signed in comes from storage, so the app opens offline without waiting on a token refresh.
+    restore();
+
+    const { data } = supabase.auth.onAuthStateChange((event, next) => {
+      // A null INITIAL_SESSION can just mean the refresh failed offline; storage is cleared only on a real sign-out.
+      if (event === "INITIAL_SESSION" && !next) restore();
+      else setSession(next);
+      // The next person to sign in on this device must not see the last one's cached data.
+      if (event === "SIGNED_OUT") queryClient.clear();
+    });
     return () => data.subscription.unsubscribe();
   }, []);
 

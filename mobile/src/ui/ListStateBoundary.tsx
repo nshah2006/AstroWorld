@@ -1,7 +1,8 @@
-import { AlertTriangle, Inbox, RefreshCw } from "lucide-react-native";
-import { type ReactNode, useEffect, useState } from "react";
+import { AlertTriangle, Inbox, RefreshCw, WifiOff } from "lucide-react-native";
+import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
+import type { ListStatus } from "@/data";
 import { alpha, font, type Palette, useStyles, useTheme } from "@/theme";
 import { AppText, Icon, Tap } from "./primitives";
 
@@ -11,11 +12,10 @@ type ListStateBoundaryProps = {
   emptyTitle?: string;
   emptyMessage?: string;
   skeletons?: number;
-  /** Forces a state for design review, like Figma's `?listState=` query param. */
-  forcedState?: "loading" | "error";
+  /** Omit for lists that are always available on the device. */
+  status?: ListStatus;
+  onRetry?: () => void;
 };
-
-const LOAD_DELAY_MS = 360;
 
 export function ListStateBoundary({
   children,
@@ -23,20 +23,13 @@ export function ListStateBoundary({
   emptyTitle = "Nothing here yet",
   emptyMessage = "New items will appear here when they’re available.",
   skeletons = 3,
-  forcedState,
+  status = "ready",
+  onRetry,
 }: ListStateBoundaryProps) {
   const s = useStyles(createStyles);
   const { colors } = useTheme();
-  const [loading, setLoading] = useState(forcedState !== "error");
-  const [error, setError] = useState(forcedState === "error");
 
-  useEffect(() => {
-    if (forcedState === "loading" || !loading) return;
-    const timeout = setTimeout(() => setLoading(false), LOAD_DELAY_MS);
-    return () => clearTimeout(timeout);
-  }, [forcedState, loading]);
-
-  if (loading) {
+  if (status === "loading") {
     return (
       <View style={s.skeletons} accessibilityLabel="Loading">
         {Array.from({ length: skeletons }).map((_, index) => (
@@ -53,24 +46,30 @@ export function ListStateBoundary({
     );
   }
 
-  if (error) {
+  if (status === "offline") {
+    return (
+      <View style={s.feedback} accessibilityRole="alert">
+        <Icon icon={WifiOff} size={23} color={colors.secondary} />
+        <AppText style={s.feedbackTitle}>You’re offline</AppText>
+        <AppText style={s.feedbackCopy}>This needs a connection. It will load when you’re back online.</AppText>
+      </View>
+    );
+  }
+
+  if (status === "error") {
     return (
       <View style={s.feedback} accessibilityRole="alert">
         <Icon icon={AlertTriangle} size={23} color={colors.secondary} />
         <AppText style={s.feedbackTitle}>Couldn’t refresh this list</AppText>
         <AppText style={s.feedbackCopy}>
-          Your saved items are still available. Check your connection and try again.
+          Check your connection and try again.
         </AppText>
-        <Tap
-          style={s.retry}
-          onPress={() => {
-            setError(false);
-            setLoading(true);
-          }}
-        >
-          <Icon icon={RefreshCw} size={14} color={colors.background} />
-          <AppText style={s.retryLabel}>Try again</AppText>
-        </Tap>
+        {onRetry && (
+          <Tap style={s.retry} onPress={onRetry}>
+            <Icon icon={RefreshCw} size={14} color={colors.background} />
+            <AppText style={s.retryLabel}>Try again</AppText>
+          </Tap>
+        )}
       </View>
     );
   }

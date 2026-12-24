@@ -1,6 +1,8 @@
 import { useNetworkState } from "expo-network";
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 
+import { useAuth } from "@/state/auth";
+
 type ConnectivityContextValue = {
   isOnline: boolean;
   queuedItems: number;
@@ -11,9 +13,20 @@ const ConnectivityContext = createContext<ConnectivityContextValue | null>(null)
 
 export function ConnectivityProvider({ children }: { children: ReactNode }) {
   const network = useNetworkState();
-  // Unknown reachability (still resolving) counts as online, matching navigator.onLine's optimism.
+
+  // Unknown reachability (still resolving) counts as online.
   const isOnline = network.isInternetReachable !== false && network.isConnected !== false;
+
   const [queuedItems, setQueuedItems] = useState(0);
+
+  const userId = useAuth().user?.id ?? null;
+  const [previousUserId, setPreviousUserId] = useState(userId);
+
+  if (previousUserId !== userId) {
+    setPreviousUserId(userId);
+    setQueuedItems(0);
+  }
+
   const wasOnline = useRef(isOnline);
 
   useEffect(() => {
@@ -23,7 +36,7 @@ export function ConnectivityProvider({ children }: { children: ReactNode }) {
       return () => clearTimeout(timeout);
     }
     wasOnline.current = isOnline;
-  }, [isOnline]);
+  }, [isOnline, userId]);
 
   const value = useMemo(
     () => ({

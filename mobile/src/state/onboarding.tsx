@@ -8,6 +8,7 @@ type OnboardingContextValue = {
   /** null while the stored flag is still loading. */
   complete: boolean | null;
   finishOnboarding: () => void;
+  resetOnboarding: () => Promise<void>;
   showFirstSessionPrompt: boolean;
   dismissFirstSessionPrompt: () => void;
 };
@@ -43,6 +44,15 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
         persist(ONBOARDING_KEY, "complete");
         setShowFirstSessionPrompt(true);
         setComplete(true);
+      },
+      resetOnboarding: async () => {
+        setComplete(false);
+        setShowFirstSessionPrompt(false);
+
+        await AsyncStorage.multiRemove([
+          ONBOARDING_KEY,
+          PROMPT_KEY,
+        ]);
       },
       showFirstSessionPrompt,
       dismissFirstSessionPrompt: () => {

@@ -15,7 +15,8 @@ export function Photo({
   style,
   imageStyle,
 }: {
-  uri: string;
+  /** null renders an empty frame. */
+  uri: string | null;
   label: string;
   style?: StyleProp<ViewStyle>;
   imageStyle?: StyleProp<ImageStyle>;

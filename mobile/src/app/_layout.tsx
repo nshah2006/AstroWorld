@@ -5,6 +5,7 @@ import {
   Inter_700Bold,
   useFonts,
 } from "@expo-google-fonts/inter";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
@@ -12,11 +13,12 @@ import { useEffect } from "react";
 import { View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 
-import { OnboardingFlow } from "@/features/onboarding/OnboardingFlow";
+import { queryClient } from "@/lib/queryClient";
 import { AuthProvider, useAuth } from "@/state/auth";
 import { ConnectivityProvider } from "@/state/connectivity";
 import { OnboardingProvider, useOnboarding } from "@/state/onboarding";
 import { PlanningProvider } from "@/state/planning";
+import { SyncProvider } from "@/sync/SyncProvider";
 import { ThemeProvider, useTheme } from "@/theme";
 
 SplashScreen.preventAutoHideAsync().catch(() => {
@@ -25,8 +27,10 @@ SplashScreen.preventAutoHideAsync().catch(() => {
 
 function AppGate() {
   const { colors, resolvedTheme } = useTheme();
-  const { complete, finishOnboarding } = useOnboarding();
-  const { loading: authLoading } = useAuth();
+  const { complete } = useOnboarding();
+  const { session, loading: authLoading } = useAuth();
+
+  const canEnterApp = Boolean(session) && complete === true;
   const [fontsLoaded, fontError] = useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold });
   // A font failure falls back to the system font rather than blocking the app.
   const ready = (fontsLoaded || fontError !== null) && complete !== null && !authLoading;
@@ -43,13 +47,25 @@ function AppGate() {
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       {/* iOS can only draw the status bar black or white; Red Light mode allows no white, so hide it. */}
       <StatusBar style="light" hidden={resolvedTheme === "red"} />
-      {!ready ? null : complete ? (
-        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }}>
-          <Stack.Screen name="(tabs)" />
-          <Stack.Screen name="event" options={{ animation: "fade_from_bottom" }} />
+      {ready && (
+        <Stack
+          screenOptions={{
+            headerShown: false,
+            contentStyle: { backgroundColor: colors.background },
+          }}
+        >
+          <Stack.Protected guard={canEnterApp}>
+            <Stack.Screen name="(tabs)" />
+            <Stack.Screen
+              name="event"
+              options={{ animation: "fade_from_bottom" }}
+            />
+          </Stack.Protected>
+
+          <Stack.Protected guard={!canEnterApp}>
+            <Stack.Screen name="onboarding" />
+          </Stack.Protected>
         </Stack>
-      ) : (
-        <OnboardingFlow onComplete={finishOnboarding} />
       )}
     </View>
   );
@@ -58,17 +74,21 @@ function AppGate() {
 export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <ThemeProvider>
-        <AuthProvider>
-          <ConnectivityProvider>
-            <PlanningProvider>
-              <OnboardingProvider>
-                <AppGate />
-              </OnboardingProvider>
-            </PlanningProvider>
-          </ConnectivityProvider>
-        </AuthProvider>
-      </ThemeProvider>
+      <QueryClientProvider client={queryClient}>
+        <ThemeProvider>
+          <AuthProvider>
+            <SyncProvider>
+              <ConnectivityProvider>
+                <PlanningProvider>
+                  <OnboardingProvider>
+                    <AppGate />
+                  </OnboardingProvider>
+                </PlanningProvider>
+              </ConnectivityProvider>
+            </SyncProvider>
+          </AuthProvider>
+        </ThemeProvider>
+      </QueryClientProvider>
     </GestureHandlerRootView>
   );
 }

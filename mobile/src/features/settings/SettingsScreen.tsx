@@ -1,3 +1,6 @@
+import { useOnboarding } from "@/state/onboarding";
+import { useState } from "react";
+import { useAuth } from "@/state/auth";
 import { type Href, useRouter } from "expo-router";
 import {
   Bell,
@@ -70,6 +73,31 @@ function SettingsGroup({ rows }: { rows: Row[] }) {
 export function SettingsScreen() {
   const s = useStyles(createStyles);
   const { colors, mode, setMode } = useTheme();
+  const { signOut } = useAuth();
+  const { resetOnboarding } = useOnboarding();
+
+  const [isSigningOut, setIsSigningOut] = useState(false);
+  const [signOutError, setSignOutError] =
+    useState<string | null>(null);
+
+  const handleSignOut = async () => {
+    setIsSigningOut(true);
+    setSignOutError(null);
+
+    try {
+      const { error } = await signOut();
+
+      if (error) {
+        setSignOutError(error);
+      } else {
+        await resetOnboarding();
+      }
+    } catch {
+      setSignOutError("Unable to sign out. Try again.");
+    } finally {
+      setIsSigningOut(false);
+    }
+  };
 
   return (
     <ShellScreen title="Settings" contentStyle={{ paddingTop: 16 }}>
@@ -98,10 +126,23 @@ export function SettingsScreen() {
       <SettingsGroup rows={PREFERENCE_ROWS} />
       <SettingsGroup rows={ACCOUNT_ROWS} />
 
-      <Tap style={s.signOut}>
+      <Tap
+        style={s.signOut}
+        onPress={handleSignOut}
+        disabled={isSigningOut}
+        accessibilityState={{ disabled: isSigningOut }}
+      >
         <Icon icon={LogOut} size={16} color={colors.secondary} />
-        <AppText style={s.signOutLabel}>Sign out</AppText>
+        <AppText style={s.signOutLabel}>
+          {isSigningOut ? "Signing out..." : "Sign out"}
+        </AppText>
       </Tap>
+
+      {signOutError && (
+        <AppText style={s.signOutLabel} accessibilityRole="alert">
+          {signOutError}
+        </AppText>
+      )}
       <AppText style={s.version}>AstroWorld 1.0 · Made for clear nights</AppText>
     </ShellScreen>
   );
