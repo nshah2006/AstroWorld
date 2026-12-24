@@ -18,6 +18,7 @@ import { AuthProvider, useAuth } from "@/state/auth";
 import { ConnectivityProvider } from "@/state/connectivity";
 import { OnboardingProvider, useOnboarding } from "@/state/onboarding";
 import { PlanningProvider } from "@/state/planning";
+import { SyncProvider } from "@/sync/SyncProvider";
 import { ThemeProvider, useTheme } from "@/theme";
 
 SplashScreen.preventAutoHideAsync().catch(() => {
@@ -76,13 +77,15 @@ export default function RootLayout() {
       <QueryClientProvider client={queryClient}>
         <ThemeProvider>
           <AuthProvider>
-            <ConnectivityProvider>
-              <PlanningProvider>
-                <OnboardingProvider>
-                  <AppGate />
-                </OnboardingProvider>
-              </PlanningProvider>
-            </ConnectivityProvider>
+            <SyncProvider>
+              <ConnectivityProvider>
+                <PlanningProvider>
+                  <OnboardingProvider>
+                    <AppGate />
+                  </OnboardingProvider>
+                </PlanningProvider>
+              </ConnectivityProvider>
+            </SyncProvider>
           </AuthProvider>
         </ThemeProvider>
       </QueryClientProvider>

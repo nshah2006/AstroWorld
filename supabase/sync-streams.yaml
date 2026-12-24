@@ -1,0 +1,23 @@
+# Deployed by hand in the PowerSync dashboard; editing this file changes nothing on its own.
+config:
+  edition: 3
+
+streams:
+  user_data:
+    auto_subscribe: true
+    queries:
+      - SELECT * FROM profiles WHERE id = auth.user_id()
+      - SELECT * FROM equipment WHERE user_id = auth.user_id()
+      - SELECT * FROM sites WHERE user_id = auth.user_id()
+      - SELECT * FROM plans WHERE user_id = auth.user_id()
+      - SELECT * FROM plan_targets WHERE user_id = auth.user_id()
+      - SELECT * FROM sessions WHERE user_id = auth.user_id()
+      - SELECT * FROM session_objects WHERE user_id = auth.user_id()
+      - SELECT * FROM session_equipment WHERE user_id = auth.user_id()
+      - SELECT * FROM session_photos WHERE user_id = auth.user_id()
+
+  reference_data:
+    auto_subscribe: true
+    queries:
+      - SELECT * FROM celestial_objects
+      - SELECT * FROM equipment_catalog
