@@ -47,6 +47,7 @@ Shared files nobody owns outright (coordinate before editing): `mobile/src/app/_
 | 8 | account | `useAuth()`: `signUpWithPassword` takes `termsAcceptedAt`, new `deleteAccount()`; `useOnboarding()` adds `terms`, `acceptTerms()`, `canEnterApp` | proposed, approved by merging Q1 |
 | 5 | market | New type `Coordinates`; `ListingFilters` adds `sellerId`, `near`; `Listing` adds `photos`, `memberSince`; new `getListingConditions`, `NEAREST_LIMIT`; `getListings` removed (use `useListings`) | proposed, approved by merging M1 |
 | 9 | selling | New `usePublishListing`, `useSavedListing`, `parsePrice`, `listingPhotoUrl`, `newServerId`, `useConversations`, `useConversation`, `useThread`, `useMessageUpdates`, `useStartConversation`, types `ListingDraft`, `ListingDraftPhoto`, `PublishStep`, `Message`; `Conversation` drops `item`, `unread`, adds `listing`, `selling`; `getConversations`, `getPinnedListingImage` removed; `/messages?thread=` takes a conversation id | proposed, approved by merging M2 |
+| 10 | main | Migration `20261224000100_blocks_and_deletion.sql`: blocks work both ways, authors can soft delete, account deletion can't be blocked by others, `messages` in Realtime. Check: `supabase/tests/blocks_and_deletion.sql` | proposed; merging does not apply it, Nirmal approves the hosted run |
 
 ## Handoffs / notes
 
