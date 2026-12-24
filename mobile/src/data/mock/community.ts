@@ -14,7 +14,8 @@ export const PHOTOS = {
 
 export const POSTS: Post[] = [
   {
-    id: 1,
+    id: "1",
+    authorId: "ar",
     initials: "AR",
     name: "Amelia Reyes",
     location: "Grapevine, TX",
@@ -26,6 +27,7 @@ export const POSTS: Post[] = [
     caption:
       "A beautifully steady window just after the clouds cleared. Six stars were easy naked-eye, and dozens came alive through the refractor.",
     likes: 128,
+    liked: false,
     comments: 19,
     saved: true,
     following: true,
@@ -33,7 +35,8 @@ export const POSTS: Post[] = [
     photoType: "Tracked",
   },
   {
-    id: 2,
+    id: "2",
+    authorId: "nk",
     initials: "NK",
     name: "Noah Kim",
     location: "Plano, TX",
@@ -45,6 +48,7 @@ export const POSTS: Post[] = [
     caption:
       "M51 was subtle from the backyard, but averted vision held the brighter core and its companion. Patience paid off tonight.",
     likes: 84,
+    liked: false,
     comments: 12,
     saved: false,
     following: true,
@@ -52,7 +56,8 @@ export const POSTS: Post[] = [
     photoType: "Stacked",
   },
   {
-    id: 3,
+    id: "3",
+    authorId: "jm",
     initials: "JM",
     name: "June Malik",
     location: "Denton, TX",
@@ -63,6 +68,7 @@ export const POSTS: Post[] = [
     imageAlt: "Milky Way stretching across a starry sky",
     caption: "A late drive north found darker skies than expected. Twenty seconds, single exposure, and a very quiet field.",
     likes: 211,
+    liked: false,
     comments: 31,
     saved: true,
     following: false,
@@ -70,7 +76,8 @@ export const POSTS: Post[] = [
     photoType: "Wide field",
   },
   {
-    id: 4,
+    id: "4",
+    authorId: "ds",
     initials: "DS",
     name: "Devon Shah",
     location: "Arlington, TX",
@@ -81,6 +88,7 @@ export const POSTS: Post[] = [
     imageAlt: "Blue and red nebula glowing among stars",
     caption: "First narrowband attempt from the city. The data was noisy, but the shape emerged after a careful stretch.",
     likes: 176,
+    liked: false,
     comments: 24,
     saved: false,
     following: false,
@@ -90,9 +98,10 @@ export const POSTS: Post[] = [
 ];
 
 export const REPLIES: Reply[] = [
-  { id: 1, initials: "NK", name: "Noah Kim", time: "22m", text: "Excellent focus on Alcyone. Were you using a field flattener?", likes: 6, depth: 0 },
+  { id: "1", authorId: "nk", initials: "NK", name: "Noah Kim", time: "22m", text: "Excellent focus on Alcyone. Were you using a field flattener?", likes: 6, depth: 0 },
   {
-    id: 2,
+    id: "2",
+    authorId: "ar",
     initials: "AR",
     name: "Amelia Reyes",
     time: "18m",
@@ -101,7 +110,8 @@ export const REPLIES: Reply[] = [
     depth: 1,
   },
   {
-    id: 3,
+    id: "3",
+    authorId: "jm",
     initials: "JM",
     name: "June Malik",
     time: "9m",
@@ -111,10 +121,13 @@ export const REPLIES: Reply[] = [
   },
 ];
 
+export const EVENT_POST_ID = "event-post";
+
 /** The post the Perseids event flow publishes into the feed (Figma `?eventPost=1`). */
 export function eventPost(caption?: string): Post {
   return {
-    id: 99,
+    id: EVENT_POST_ID,
+    authorId: "mira",
     initials: "MV",
     name: "Mira Vega",
     location: "Irving, TX",
@@ -125,6 +138,7 @@ export function eventPost(caption?: string): Post {
     imageAlt: "The Milky Way and stars over a dark horizon",
     caption: caption ?? "The Perseid radiant is up over Irving—clear skies and a beautiful night to watch.",
     likes: 0,
+    liked: false,
     comments: 0,
     saved: false,
     following: false,

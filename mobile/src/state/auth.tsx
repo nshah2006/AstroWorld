@@ -2,6 +2,7 @@ import type { Session, User } from "@supabase/supabase-js";
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 
 import { googleSignInConfigured, signInWithGoogle, signOutOfGoogle } from "@/lib/googleAuth";
+import { queryClient } from "@/lib/queryClient";
 import { readStoredSession, supabase } from "@/lib/supabase";
 
 type AuthResult = { error: string | null };
@@ -42,6 +43,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // A null INITIAL_SESSION can just mean the refresh failed offline; storage is cleared only on a real sign-out.
       if (event === "INITIAL_SESSION" && !next) restore();
       else setSession(next);
+      // The next person to sign in on this device must not see the last one's cached data.
+      if (event === "SIGNED_OUT") queryClient.clear();
     });
     return () => data.subscription.unsubscribe();
   }, []);

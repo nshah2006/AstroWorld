@@ -1,9 +1,9 @@
 import type { Condition, EquipmentModel, GearItem, ObservationSession } from "../types";
 
 export const SESSIONS: ObservationSession[] = [
-  { id: 1, date: "JAN 18, 2026", location: "Cedar Hill Overlook", objects: ["Orion Nebula", "Jupiter", "Sirius"], gear: "8″ Dobsonian · 25mm Plössl" },
-  { id: 2, date: "JAN 07, 2026", location: "Ray Roberts Lake", objects: ["Pleiades", "Andromeda Galaxy"], gear: "70mm Refractor · 10×50 Binoculars" },
-  { id: 3, date: "DEC 22, 2025", location: "Trinity River Audubon", objects: ["Saturn", "Double Cluster"], gear: "Celestron NexStar 6SE" },
+  { id: "1", date: "JAN 18, 2026", location: "Cedar Hill Overlook", objects: ["Orion Nebula", "Jupiter", "Sirius"], gear: "8″ Dobsonian · 25mm Plössl" },
+  { id: "2", date: "JAN 07, 2026", location: "Ray Roberts Lake", objects: ["Pleiades", "Andromeda Galaxy"], gear: "70mm Refractor · 10×50 Binoculars" },
+  { id: "3", date: "DEC 22, 2025", location: "Trinity River Audubon", objects: ["Saturn", "Double Cluster"], gear: "Celestron NexStar 6SE" },
 ];
 
 export const CELESTIAL_OBJECTS = [

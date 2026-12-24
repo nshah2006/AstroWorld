@@ -26,9 +26,10 @@ when it starts, gets blocked, hands off, or finishes.** Task IDs match the MVP t
 | Agent | Branch | Task IDs | Owns (files) | Status | Updated |
 |---|---|---|---|---|---|
 | main (orchestrator) | `main` | A2 (Google pending IDs), F7 (real device pending) | `supabase/**`, `mobile/src/lib/**`, `mobile/src/state/auth.tsx`, `mobile/app.config.ts`, `.github/**` | Email auth + dev build done | 2026-12-17 |
-| _sync (unassigned)_ | `feat/powersync` | S1, S2, L1, L7 | `mobile/src/data/**`, `mobile/src/sync/**` | not started (needs A1, F7) | |
-| _social (unassigned)_ | `feat/community` | C1–C5 | `mobile/src/features/community/**`, `mobile/src/features/home/**` | not started (needs A1) | |
-| _market (unassigned)_ | `feat/marketplace` | M1–M3 | `mobile/src/features/market/**`, `mobile/src/features/messages/**` | not started (needs A1) | |
+| sync | `feat/powersync` | S1 | `mobile/src/sync/**`, `supabase/sync-streams.yaml`, `mobile/src/app/_layout.tsx` (provider only) | in progress | 2026-12-23 |
+| sky | `feat/ephemeris` | K1 | `mobile/src/data/sky.ts`, `mobile/src/data/mock/sky.ts`, `mobile/src/sky/**`, `mobile/src/features/starmap/**` | in progress | 2026-12-23 |
+| social | `feat/community` | C1 | `mobile/src/data/community.ts`, `mobile/src/data/home.ts`, `mobile/src/features/community/**`, `mobile/src/features/home/**` | in progress | 2026-12-23 |
+| market | `feat/marketplace` | M1 | `mobile/src/data/market.ts`, `mobile/src/features/market/**` | in progress | 2026-12-23 |
 
 Shared files nobody owns outright (coordinate before editing): `mobile/src/app/_layout.tsx`, `mobile/src/shell/**`,
 `mobile/src/ui/**`, `mobile/src/theme/**`, `mobile/package.json`.
@@ -37,6 +38,7 @@ Shared files nobody owns outright (coordinate before editing): `mobile/src/app/_
 
 | # | Proposed by | Change | Status |
 |---|---|---|---|
+| 3 | main | `@/data`: string ids; one file per domain; list hooks return `ListResult` / `PagedResult` (`useFeed`, `useListings`); `Post`, `Reply` add `authorId`; `Post` adds `liked`; `Listing` adds `sellerId`, `location`, `description`; photos and `distance` can be null. Old `get*` accessors stay until their owner swaps them | approved |
 | 2 | main | `useAuth()` adds `googleAvailable`, `signInWithGoogle()`; `signUpWithPassword` returns `needsConfirmation` | approved |
 | 1 | main | Add `useAuth()` (`session`, `user`, `loading`, `signUpWithPassword`, `signInWithPassword`, `signOut`) | approved |
 
@@ -53,6 +55,9 @@ Shared files nobody owns outright (coordinate before editing): `mobile/src/app/_
 - **main → all:** Expo Go no longer works — use the dev build: `cd mobile && npx expo run:ios` (first build ~10 min),
   then `npx expo start` for later sessions. Bundle ID `com.astroworld.app`. Sign in with Apple is deferred
   (needs paid Apple Developer Program); button is behind `APPLE_SIGN_IN_ENABLED` in OnboardingFlow.
+
+- **main → all:** wave one branches start from `feat/data-contract`. Server-only hooks use `queryClient` and `toListStatus` from
+  `@/lib/queryClient`; pass `status` and `onRetry` to `ListStateBoundary`. Packages are already installed; don't edit `package.json`.
 
 ## Merge log
 

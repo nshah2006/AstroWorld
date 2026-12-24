@@ -25,7 +25,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ShellHeader } from "@/shell/ShellHeader";
 import { ShellScreen } from "@/shell/ShellScreen";
 import { useConnectivity } from "@/state/connectivity";
-import { buildEventPost, getCommunityPosts, getGalleryPhotos, getReplies, type Post } from "@/data";
+import { buildEventPost, EVENT_POST_ID, getCommunityPosts, getGalleryPhotos, getReplies, type FeedSegment, type Post } from "@/data";
 import { alpha, font, type Palette, useStyles, useTheme } from "@/theme";
 import { ListStateBoundary } from "@/ui/ListStateBoundary";
 import { Photo } from "@/ui/Photo";
@@ -33,7 +33,6 @@ import { AppText, Gradient, Icon, Tap } from "@/ui/primitives";
 import { InitialsAvatar, QueuedSyncLabel, SectionLabel, Sheet, SubHeader } from "@/ui/shared";
 
 type CommunityView = "feed" | "search" | "detail" | "profile";
-type FeedSegment = "Region" | "Following" | "Saved";
 type ProfileTab = "Sessions" | "Gallery" | "Posts";
 
 const POSTS = getCommunityPosts();
@@ -90,7 +89,7 @@ function PostCard({
             {post.object} · {post.gear} · {post.time}
           </AppText>
         </Tap>
-        {post.id === 99 && <QueuedSyncLabel />}
+        {post.id === EVENT_POST_ID && <QueuedSyncLabel />}
         <Tap style={s.more} accessibilityLabel="More options">
           <Icon icon={MoreHorizontal} size={18} color={colors.textMuted} />
         </Tap>

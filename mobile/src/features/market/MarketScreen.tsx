@@ -262,7 +262,7 @@ function ListingDetail({ listing, onBack, onSeller }: { listing: Listing; onBack
       </ScrollView>
 
       <View style={[s.detailBar, { paddingBottom: Math.max(15, insets.bottom) }]}>
-        <Tap style={s.messageSeller} onPress={() => router.navigate({ pathname: "/messages", params: { thread: String(listing.id) } })}>
+        <Tap style={s.messageSeller} onPress={() => router.navigate({ pathname: "/messages", params: { thread: listing.id } })}>
           <Icon icon={MessageCircle} size={16} color={colors.background} />
           <AppText style={s.messageSellerLabel}>Message seller</AppText>
         </Tap>

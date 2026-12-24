@@ -1,19 +1,43 @@
 // Domain types shared by mock fixtures and (later) Supabase/PowerSync rows.
 // Keep these free of presentation concerns (no colors, icons, or layout).
 
+/** What a list hook knows about its data. `offline`: nothing cached and no connection. */
+export type ListStatus = "loading" | "error" | "offline" | "ready";
+
+/** Returned by every hook that reads a list. */
+export type ListResult<T> = { items: T[]; status: ListStatus; retry: () => void };
+
+/** A list that grows with "Load more" (never infinite scroll). */
+export type PagedResult<T> = ListResult<T> & { hasMore: boolean; loadingMore: boolean; loadMore: () => void };
+
+export type FeedSegment = "Region" | "Following" | "Saved";
+
+/** Every field is optional; an omitted one doesn't filter. */
+export type ListingFilters = {
+  category?: string;
+  query?: string;
+  maxPrice?: number;
+  condition?: string;
+  maxDistanceMiles?: number;
+  sort?: "Recommended" | "Nearest" | "Price: low" | "Newest";
+};
+
 /** Server-only (Supabase): community feed. */
 export type Post = {
-  id: number;
+  id: string;
+  authorId: string;
   initials: string;
   name: string;
   location: string;
   object: string;
   gear: string;
   time: string;
-  image: string;
+  /** null when the post has no photo. */
+  image: string | null;
   imageAlt: string;
   caption: string;
   likes: number;
+  liked: boolean;
   comments: number;
   saved: boolean;
   following: boolean;
@@ -22,7 +46,8 @@ export type Post = {
 };
 
 export type Reply = {
-  id: number;
+  id: string;
+  authorId: string;
   initials: string;
   name: string;
   time: string;
@@ -46,19 +71,25 @@ export type RegionalPostPreview = {
 
 /** Server-only (Supabase): marketplace. */
 export type Listing = {
-  id: number;
+  id: string;
+  sellerId: string;
   title: string;
   price: number;
   condition: string;
-  distance: string;
+  /** null when the listing or the device has no location. */
+  distance: string | null;
   category: string;
-  image: string;
+  location: string;
+  description: string;
+  /** Cover photo; null when there is none. */
+  image: string | null;
   seller: string;
   initials: string;
 };
 
 /** Server-only (Supabase): messaging. */
 export type Conversation = {
+  id: string;
   initials: string;
   name: string;
   item: string;
@@ -69,7 +100,7 @@ export type Conversation = {
 
 /** Local-first (PowerSync `sessions`). */
 export type ObservationSession = {
-  id: number;
+  id: string;
   date: string;
   location: string;
   objects: string[];
