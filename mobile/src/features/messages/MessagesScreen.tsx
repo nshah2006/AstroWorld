@@ -1,22 +1,32 @@
-import { useLocalSearchParams } from "expo-router";
-import { ChevronLeft, DollarSign, ImagePlus, Send, Telescope } from "lucide-react-native";
-import { useState } from "react";
+import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
+import { ChevronLeft, DollarSign, Send, Telescope } from "lucide-react-native";
+import { useRef, useState } from "react";
 import { ScrollView, StyleSheet, TextInput, View } from "react-native";
 import Animated, { useAnimatedKeyboard, useAnimatedStyle } from "react-native-reanimated";
 
-import { getConversations, getPinnedListingImage } from "@/data";
+import {
+  type Conversation,
+  type Message,
+  type PagedResult,
+  parsePrice,
+  useConversation,
+  useConversations,
+  useMessageUpdates,
+  useThread,
+} from "@/data";
+import { formatPrice } from "@/features/market/formatPrice";
 import { ShellHeader } from "@/shell/ShellHeader";
 import { ShellScreen } from "@/shell/ShellScreen";
+import { useConnectivity } from "@/state/connectivity";
 import { alpha, font, mix, type Palette, useStyles, useTheme } from "@/theme";
 import { ListStateBoundary } from "@/ui/ListStateBoundary";
 import { Photo } from "@/ui/Photo";
 import { AppText, Gradient, Icon, Tap } from "@/ui/primitives";
 
-const LISTING_IMAGE = getPinnedListingImage();
-const CONVERSATIONS = getConversations();
-
 /** Composer floats above the tab bar (Figma: bottom 88px) and rides up with the keyboard. */
 const COMPOSER_BOTTOM = 88;
+
+const GONE = "Listing no longer available";
 
 function MessageAvatar({ initials }: { initials: string }) {
   const s = useStyles(createStyles);
@@ -28,57 +38,138 @@ function MessageAvatar({ initials }: { initials: string }) {
   );
 }
 
-function ChatThread({ index, startWithOffer, onBack }: { index: number; startWithOffer: boolean; onBack: () => void }) {
+function LoadMore({ list, label }: { list: Omit<PagedResult<unknown>, "items">; label: string }) {
+  const s = useStyles(createStyles);
+  const { isOnline } = useConnectivity();
+  if (!list.hasMore) return null;
+  const disabled = list.loadingMore || !isOnline;
+  return (
+    <Tap style={s.loadMore} disabled={disabled} accessibilityState={{ disabled, busy: list.loadingMore }} onPress={list.loadMore}>
+      <AppText style={s.loadMoreLabel}>{!isOnline ? "Reconnect to load more" : list.loadingMore ? "Loading…" : label}</AppText>
+    </Tap>
+  );
+}
+
+function Bubble({ message, onResend }: { message: Message; onResend: () => void }) {
+  const s = useStyles(createStyles);
+  const { offer, body, mine, sentAt, failed } = message;
+  const text = [offer !== null && `Offer: ${formatPrice(offer)}`, body].filter(Boolean).join("\n");
+  return (
+    <View style={[s.bubbleRow, mine && s.bubbleRowMine]}>
+      <AppText style={[s.bubble, mine ? s.sent : s.received]}>{text}</AppText>
+      {failed ? (
+        <Tap style={s.resend} accessibilityLabel={`Not sent: ${text}. Try again`} onPress={onResend}>
+          <AppText style={s.resendLabel}>Not sent. Tap to try again.</AppText>
+        </Tap>
+      ) : (
+        <AppText style={s.bubbleTime}>
+          {sentAt === null
+            ? "Sending…"
+            : new Date(sentAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
+        </AppText>
+      )}
+    </View>
+  );
+}
+
+function ChatThread({ id, live, onBack }: { id: string; live: boolean; onBack: () => void }) {
   const s = useStyles(createStyles);
   const { colors } = useTheme();
-  const conversation = CONVERSATIONS[index];
-  const [offerOpen, setOfferOpen] = useState(startWithOffer);
-  const [offer, setOffer] = useState("390");
+  const details = useConversation(id);
+  const thread = useThread(id, live);
+  const [offerOpen, setOfferOpen] = useState(false);
+  const [offer, setOffer] = useState("");
   const [message, setMessage] = useState("");
-  const [sentText, setSentText] = useState<string | null>(null);
   const keyboard = useAnimatedKeyboard();
   const composerStyle = useAnimatedStyle(() => ({
     bottom: Math.max(COMPOSER_BOTTOM, keyboard.height.value + 8),
   }));
 
+  // Follow new messages, but stay put when earlier ones load above.
+  const scroll = useRef<ScrollView>(null);
+  const lastShown = useRef<string | undefined>(undefined);
+  const lastId = thread.items.at(-1)?.id;
+
+  const conversation: Conversation | undefined = details.items[0];
+  const offerCents = offerOpen ? parsePrice(offer) : null;
+  const canSend = conversation !== undefined && (offerOpen ? offerCents !== null : message.trim() !== "");
   const send = () => {
-    setSentText(offerOpen ? `Offer: $${offer}` : message || "Thanks!");
+    if (!canSend) return;
+    thread.send(message.trim(), offerCents);
     setMessage("");
+    setOffer("");
+    setOfferOpen(false);
   };
 
   return (
     <View style={s.fill}>
       <ShellHeader title="Messages" />
-      <ScrollView contentContainerStyle={s.chatContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+      <View style={s.chatTop}>
         <View style={s.chatHeading}>
           <Tap style={s.backButton} accessibilityLabel="Back to conversations" onPress={onBack}>
             <Icon icon={ChevronLeft} size={19} color={colors.textMuted} />
           </Tap>
-          <MessageAvatar initials={conversation.initials} />
-          <View style={s.chatHeadingText}>
-            <AppText style={s.chatName}>{conversation.name}</AppText>
-            <AppText style={s.chatSubtitle}>Usually replies within an hour</AppText>
+          {conversation && (
+            <>
+              <MessageAvatar initials={conversation.initials} />
+              <View style={s.chatHeadingText}>
+                <AppText style={s.chatName}>{conversation.name}</AppText>
+                <AppText style={s.chatSubtitle}>{conversation.selling ? "Buyer" : "Seller"}</AppText>
+              </View>
+            </>
+          )}
+        </View>
+        {conversation && (
+          <View style={s.pinned}>
+            <Photo uri={conversation.listing?.image ?? null} label="" style={s.pinnedImage} />
+            <View style={s.pinnedText}>
+              <AppText style={s.pinnedEyebrow}>DISCUSSING</AppText>
+              <AppText style={s.pinnedTitle} numberOfLines={1}>
+                {conversation.listing?.title ?? GONE}
+              </AppText>
+              {conversation.listing && (
+                <AppText style={s.pinnedMeta}>
+                  {formatPrice(conversation.listing.price)} · {conversation.listing.condition}
+                </AppText>
+              )}
+            </View>
           </View>
-        </View>
+        )}
+      </View>
 
-        <View style={s.pinned}>
-          <Photo uri={LISTING_IMAGE} label="Orion SkyQuest XT8 telescope" style={s.pinnedImage} />
-          <View style={s.pinnedText}>
-            <AppText style={s.pinnedEyebrow}>DISCUSSING</AppText>
-            <AppText style={s.pinnedTitle}>Orion SkyQuest XT8</AppText>
-            <AppText style={s.pinnedMeta}>$425 · Excellent</AppText>
-          </View>
-        </View>
-
-        <View style={s.thread}>
-          <AppText style={s.chatDate}>TODAY</AppText>
-          <AppText style={[s.bubble, s.received]}>
-            Hi! The XT8 is still available. It’s been stored indoors since I bought it.
-          </AppText>
-          <AppText style={[s.bubble, s.sent]}>Great. Are the bearings and focuser both moving smoothly?</AppText>
-          <AppText style={[s.bubble, s.received]}>Yes, both are smooth. I collimated it last weekend too.</AppText>
-          {sentText !== null && <AppText style={[s.bubble, s.sent]}>{sentText}</AppText>}
-        </View>
+      <ScrollView
+        ref={scroll}
+        contentContainerStyle={s.chatContent}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        onContentSizeChange={() => {
+          if (lastShown.current === lastId) return;
+          lastShown.current = lastId;
+          scroll.current?.scrollToEnd({ animated: false });
+        }}
+      >
+        {/* The details decide whether this conversation can be read at all; its messages load alongside. */}
+        <ListStateBoundary
+          count={details.items.length}
+          status={details.status}
+          onRetry={details.retry}
+          emptyTitle="Conversation not found"
+          emptyMessage="It may have been removed."
+        >
+          {/* Something written here stays visible even if the earlier messages can't load. */}
+          <ListStateBoundary
+            count={thread.items.length}
+            status={thread.items.length ? "ready" : thread.status}
+            onRetry={thread.retry}
+            emptyTitle="No messages yet"
+            emptyMessage="Ask about condition, accessories, or where to meet."
+          >
+            <LoadMore list={thread} label="Load earlier messages" />
+            {thread.items.map((item) => (
+              <Bubble key={item.id} message={item} onResend={() => thread.resend(item.id)} />
+            ))}
+          </ListStateBoundary>
+        </ListStateBoundary>
       </ScrollView>
 
       <Animated.View style={[s.composer, composerStyle]}>
@@ -88,48 +179,54 @@ function ChatThread({ index, startWithOffer, onBack }: { index: number; startWit
             <TextInput
               value={offer}
               onChangeText={setOffer}
-              keyboardType="number-pad"
-              accessibilityLabel="Offer price"
+              keyboardType="decimal-pad"
+              keyboardAppearance="dark"
+              placeholder="Your offer, like 390"
+              placeholderTextColor={colors.textMuted}
+              accessibilityLabel="Offer price in US dollars"
+              maxLength={13}
               style={s.offerInput}
             />
           </View>
         )}
         <View style={s.composeRow}>
-          <Tap style={s.composeButton} accessibilityLabel="Add photo">
-            <Icon icon={ImagePlus} size={17} color={colors.textMuted} />
-          </Tap>
           <TextInput
             value={message}
             onChangeText={setMessage}
             placeholder={offerOpen ? "Add a note to your offer" : "Write a message"}
             placeholderTextColor={colors.textMuted}
+            keyboardAppearance="dark"
+            accessibilityLabel={offerOpen ? "Note" : "Message"}
             returnKeyType="send"
+            maxLength={2000}
+            submitBehavior="submit"
             onSubmitEditing={send}
             style={s.composeInput}
           />
-          <Tap style={[s.composeButton, s.sendButton]} accessibilityLabel="Send" onPress={send}>
+          <Tap
+            style={[s.sendButton, !canSend && s.sendDisabled]}
+            disabled={!canSend}
+            accessibilityLabel="Send"
+            accessibilityState={{ disabled: !canSend }}
+            onPress={send}
+          >
             <Icon icon={Send} size={15} color={colors.background} />
           </Tap>
         </View>
-        <Tap style={s.offerToggle} onPress={() => setOfferOpen((current) => !current)}>
-          <AppText style={s.offerToggleLabel}>{offerOpen ? "Send a message instead" : "Make an offer"}</AppText>
-        </Tap>
+        {conversation && !conversation.selling && (
+          <Tap style={s.offerToggle} onPress={() => setOfferOpen((current) => !current)}>
+            <AppText style={s.offerToggleLabel}>{offerOpen ? "Send a message instead" : "Make an offer"}</AppText>
+          </Tap>
+        )}
       </Animated.View>
     </View>
   );
 }
 
-export function MessagesScreen() {
+function Inbox({ live, onOpen }: { live: boolean; onOpen: (id: string) => void }) {
   const s = useStyles(createStyles);
   const { colors } = useTheme();
-  // Market's "Message seller" opens straight into the first thread with an offer drafted.
-  const params = useLocalSearchParams<{ thread?: string }>();
-  const fromListing = params.thread !== undefined;
-  const [thread, setThread] = useState(fromListing ? 0 : -1);
-
-  if (thread >= 0) {
-    return <ChatThread index={thread} startWithOffer={fromListing} onBack={() => setThread(-1)} />;
-  }
+  const conversations = useConversations(live);
 
   return (
     <ShellScreen title="Messages" contentStyle={{ paddingTop: 10, paddingBottom: 122 }}>
@@ -137,35 +234,53 @@ export function MessagesScreen() {
         <AppText style={s.sectionLabel}>MARKET CONVERSATIONS</AppText>
         <AppText style={s.introCopy}>Keep arrangements clear and local.</AppText>
       </View>
-      <ListStateBoundary count={CONVERSATIONS.length}>
+      <ListStateBoundary
+        count={conversations.items.length}
+        status={conversations.status}
+        onRetry={conversations.retry}
+        emptyTitle="No conversations yet"
+        emptyMessage="Message a seller from a listing in Market to start one."
+      >
         <Gradient colors={colors.surfaceGradient} angle={145} style={s.list}>
-          {CONVERSATIONS.map((conversation, index) => (
+          {conversations.items.map((conversation, index) => (
             <Tap
-              key={conversation.name}
-              style={[s.row, index < CONVERSATIONS.length - 1 && s.rowDivider]}
-              accessibilityLabel={`Conversation with ${conversation.name} about ${conversation.item}`}
-              onPress={() => setThread(index)}
+              key={conversation.id}
+              style={[s.row, index < conversations.items.length - 1 && s.rowDivider]}
+              accessibilityLabel={`Conversation with ${conversation.name} about ${conversation.listing?.title ?? "a listing no longer available"}`}
+              onPress={() => onOpen(conversation.id)}
             >
               <MessageAvatar initials={conversation.initials} />
               <View style={s.rowCopy}>
                 <AppText style={s.rowName} numberOfLines={1}>{conversation.name}</AppText>
-                <AppText style={s.rowItem} numberOfLines={1}>{conversation.item}</AppText>
+                <AppText style={s.rowItem} numberOfLines={1}>{conversation.listing?.title ?? GONE}</AppText>
                 <AppText style={s.rowPreview} numberOfLines={1}>{conversation.preview}</AppText>
               </View>
-              <View style={s.rowMeta}>
-                <AppText style={s.rowTime}>{conversation.time}</AppText>
-                {conversation.unread && <View style={s.unreadDot} accessibilityLabel="Unread" />}
-              </View>
+              <AppText style={s.rowTime}>{conversation.time}</AppText>
             </Tap>
           ))}
         </Gradient>
       </ListStateBoundary>
+      <LoadMore list={conversations} label="Load more" />
       <View style={s.safety}>
         <Icon icon={Telescope} size={15} color={colors.primary} />
         <AppText style={s.safetyText}>Meet in a public place and inspect equipment before paying.</AppText>
       </View>
     </ShellScreen>
   );
+}
+
+/** Market opens a conversation by passing its id as `thread`. */
+export function MessagesScreen() {
+  const router = useRouter();
+  const { thread } = useLocalSearchParams<{ thread?: string }>();
+  // Tabs stay mounted, so being in front, not being mounted, is what keeps updates running.
+  const live = useIsFocused();
+  useMessageUpdates(live);
+
+  if (thread) {
+    return <ChatThread key={thread} id={thread} live={live} onBack={() => router.setParams({ thread: undefined })} />;
+  }
+  return <Inbox live={live} onOpen={(id) => router.setParams({ thread: id })} />;
 }
 
 const createStyles = (c: Palette) =>
@@ -183,9 +298,7 @@ const createStyles = (c: Palette) =>
     rowName: { ...font(10, 700) },
     rowItem: { ...font(7), color: c.primary },
     rowPreview: { ...font(8), color: c.textMuted },
-    rowMeta: { alignSelf: "stretch", alignItems: "flex-end", justifyContent: "space-between", paddingVertical: 4 },
     rowTime: { ...font(7), color: c.textMuted },
-    unreadDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: c.secondary },
     safety: {
       marginTop: 12,
       flexDirection: "row",
@@ -197,7 +310,8 @@ const createStyles = (c: Palette) =>
       borderRadius: 14,
     },
     safetyText: { ...font(8, 400, { leading: 1.4 }), flex: 1, color: c.textMuted },
-    chatContent: { paddingTop: 6, paddingHorizontal: 20, paddingBottom: 122 },
+    chatTop: { paddingTop: 6, paddingHorizontal: 20, paddingBottom: 6 },
+    chatContent: { paddingTop: 9, paddingHorizontal: 20, paddingBottom: 257 },
     chatHeading: { flexDirection: "row", alignItems: "center", gap: 9 },
     backButton: {
       width: 35,
@@ -223,23 +337,34 @@ const createStyles = (c: Palette) =>
       backgroundColor: mix(c.primary, c.surface, 0.05),
     },
     pinnedImage: { width: 52, height: 52, borderRadius: 10 },
-    pinnedText: { minWidth: 0, justifyContent: "center", gap: 3 },
+    pinnedText: { flex: 1, minWidth: 0, justifyContent: "center", gap: 3 },
     pinnedEyebrow: { ...font(6, 650, { tracking: 0.08 }), color: c.primary },
     pinnedTitle: { ...font(9, 700) },
     pinnedMeta: { ...font(7), color: c.textMuted },
-    thread: { minHeight: 420, paddingTop: 15, paddingBottom: 135 },
-    chatDate: { ...font(7), marginBottom: 13, color: c.textMuted, textAlign: "center" },
+    loadMore: {
+      minHeight: 44,
+      marginVertical: 10,
+      alignItems: "center",
+      justifyContent: "center",
+      borderWidth: 1,
+      borderColor: c.line,
+      borderRadius: 999,
+    },
+    loadMoreLabel: { ...font(9, 650), color: c.primary },
+    bubbleRow: { maxWidth: "78%", marginTop: 9, alignSelf: "flex-start", alignItems: "flex-start" },
+    bubbleRowMine: { alignSelf: "flex-end", alignItems: "flex-end" },
+    bubbleTime: { ...font(7), marginTop: 3, color: c.textMuted },
+    resend: { minHeight: 32, justifyContent: "center" },
+    resendLabel: { ...font(8, 650), color: c.secondary },
     bubble: {
       ...font(9, 400, { leading: 1.5 }),
-      maxWidth: "78%",
-      marginTop: 7,
       paddingVertical: 10,
       paddingHorizontal: 12,
       overflow: "hidden",
       borderRadius: 15,
     },
-    received: { alignSelf: "flex-start", borderBottomLeftRadius: 4, backgroundColor: c.surface },
-    sent: { alignSelf: "flex-end", borderBottomRightRadius: 4, color: c.background, backgroundColor: c.primary },
+    received: { borderBottomLeftRadius: 4, backgroundColor: c.surface },
+    sent: { borderBottomRightRadius: 4, color: c.background, backgroundColor: c.primary },
     composer: {
       position: "absolute",
       left: 12,
@@ -268,9 +393,9 @@ const createStyles = (c: Palette) =>
     },
     offerInput: { ...font(13, 650), flex: 1, minHeight: 39, color: c.textPrimary },
     composeRow: { marginTop: 6, flexDirection: "row", alignItems: "center", gap: 6 },
-    composeButton: { width: 33, height: 33, alignItems: "center", justifyContent: "center", borderRadius: 17 },
-    sendButton: { backgroundColor: c.primary },
-    composeInput: { ...font(9), flex: 1, minWidth: 0, minHeight: 36, color: c.textPrimary },
-    offerToggle: { minHeight: 24, justifyContent: "center", marginLeft: 40, marginTop: 4, alignSelf: "flex-start" },
+    sendButton: { width: 33, height: 33, alignItems: "center", justifyContent: "center", borderRadius: 17, backgroundColor: c.primary },
+    sendDisabled: { opacity: 0.5 },
+    composeInput: { ...font(9), flex: 1, minWidth: 0, minHeight: 36, paddingLeft: 8, color: c.textPrimary },
+    offerToggle: { minHeight: 32, justifyContent: "center", marginLeft: 8, marginTop: 2, alignSelf: "flex-start" },
     offerToggleLabel: { ...font(7), color: c.secondary },
   });

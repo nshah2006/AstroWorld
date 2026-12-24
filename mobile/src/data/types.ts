@@ -84,15 +84,51 @@ export type Listing = {
   memberSince: string | null;
 };
 
+/** What the sell form publishes. Keep `id` and each photo's `id` and `number` the same when trying again. */
+export type ListingDraft = {
+  id: string;
+  title: string;
+  description: string;
+  /** Labels from getListingCategories and getListingConditions. */
+  category: string;
+  condition: string;
+  priceCents: number;
+  /** Coarse label the seller typed, such as a city. */
+  location: string;
+  /** Rounded, and only when the seller chose to add them. */
+  coordinates: Coordinates | null;
+  photos: ListingDraftPhoto[];
+};
+
+/** `number` names the file and is never reused within a draft. `base64` is a JPEG. */
+export type ListingDraftPhoto = { id: string; number: number; base64: string };
+
+export type PublishStep = { name: "photos"; photo: number } | { name: "saving" } | { name: "activating" };
+
 /** Server-only (Supabase): messaging. */
 export type Conversation = {
   id: string;
+  /** The other person. */
   initials: string;
   name: string;
-  item: string;
-  preview: string;
+  /** null once the buyer can no longer see the listing (sold or removed). */
+  listing: { title: string; price: number; condition: string; image: string | null } | null;
+  /** The signed-in user is the seller. */
+  selling: boolean;
+  /** Last message; null when nothing has been sent yet. */
+  preview: string | null;
   time: string;
-  unread: boolean;
+};
+
+export type Message = {
+  id: string;
+  mine: boolean;
+  body: string;
+  /** Dollars, when the message carries an offer. */
+  offer: number | null;
+  /** ISO time from the server; null until it has the message. */
+  sentAt: string | null;
+  failed: boolean;
 };
 
 /** Local-first (PowerSync `sessions`). */

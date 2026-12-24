@@ -5,7 +5,13 @@ import type { Coordinates } from "@/data";
 /** `blocked`: the system won't ask again, so only Settings can change it. */
 export type LocateFailure = "denied" | "blocked" | "unavailable";
 
-/** Asks for permission if needed. Only call it when someone picks a distance option. */
+export const LOCATION_MESSAGES: Record<LocateFailure, string> = {
+  denied: "This needs your location. Choose it again to allow access.",
+  blocked: "Location is off for AstroWorld. Turn it on in Settings to use this.",
+  unavailable: "Couldn’t find your location. Check that location services are on, then try again.",
+};
+
+/** Asks for permission if needed. Only call it when someone picks something that needs it. */
 export async function locate(): Promise<Coordinates | LocateFailure> {
   try {
     const permission = await Location.requestForegroundPermissionsAsync();

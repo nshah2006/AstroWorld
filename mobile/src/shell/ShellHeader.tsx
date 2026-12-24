@@ -59,7 +59,6 @@ export function ShellHeader({ title, overlay = false }: { title?: string; overla
         <View style={s.headerActions}>
           <Tap style={s.iconButton} accessibilityLabel="Messages" onPress={() => router.navigate("/messages")}>
             <Icon icon={MessageCircle} size={20} strokeWidth={1.8} />
-            <View style={s.notificationDot} />
           </Tap>
           <ProfileAvatar onPress={() => setProfileOpen(true)} />
         </View>
@@ -125,17 +124,6 @@ const createStyles = (c: Palette) =>
       borderColor: c.line,
       borderRadius: 19,
       backgroundColor: alpha(c.surface, 0.82),
-    },
-    notificationDot: {
-      position: "absolute",
-      top: 7,
-      right: 7,
-      width: 5,
-      height: 5,
-      borderWidth: 1,
-      borderColor: c.background,
-      borderRadius: 3,
-      backgroundColor: c.secondary,
     },
     utilityRow: {
       minHeight: 40,
