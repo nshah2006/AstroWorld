@@ -57,9 +57,8 @@ export type Reply = {
   name: string;
   time: string;
   text: string;
-  likes: number;
-  /** 0 = top-level reply, 1 = nested under the previous reply. */
-  depth: number;
+  /** Still being sent; the server has not accepted it yet. */
+  pending: boolean;
 };
 
 /** Server-only (Supabase): marketplace. */

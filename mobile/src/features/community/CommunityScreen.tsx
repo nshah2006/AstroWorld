@@ -1,12 +1,9 @@
-import * as ImagePicker from "expo-image-picker";
-import { useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import {
   Bookmark,
-  Camera,
   Check,
   ChevronLeft,
   Heart,
-  ImagePlus,
   MapPin,
   MessageCircle,
   MoreHorizontal,
@@ -14,7 +11,6 @@ import {
   Send,
   Telescope,
   UserPlus,
-  X,
 } from "lucide-react-native";
 import { useState } from "react";
 import { ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from "react-native";
@@ -23,15 +19,32 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ShellHeader } from "@/shell/ShellHeader";
 import { ShellScreen } from "@/shell/ShellScreen";
+import { useAuth } from "@/state/auth";
 import { useConnectivity } from "@/state/connectivity";
-import { buildEventPost, EVENT_POST_ID, type FeedSegment, type Post, useFeed, useHomeRegion } from "@/data";
+import {
+  type FeedSegment,
+  type Post,
+  type Reply,
+  REPLY_MAX_LENGTH,
+  useBlock,
+  useCreateReply,
+  useFeed,
+  useFollow,
+  useHomeRegion,
+  usePost,
+  usePostActions,
+  useReplies,
+} from "@/data";
 import { alpha, font, type Palette, useStyles, useTheme } from "@/theme";
 import { ListStateBoundary } from "@/ui/ListStateBoundary";
 import { Photo } from "@/ui/Photo";
 import { AppText, Gradient, Icon, Tap } from "@/ui/primitives";
-import { InitialsAvatar, QueuedSyncLabel, SectionLabel, Sheet, SubHeader } from "@/ui/shared";
+import { InitialsAvatar, SectionLabel, SubHeader } from "@/ui/shared";
+import { ActionNote, BlockedNotice, type MenuTarget, PersonMenu } from "./PersonMenu";
 
 type CommunityView = "feed" | "search" | "detail" | "profile";
+/** What the person typed under each post, kept while they look around. `failed`: it was sent and didn't arrive. */
+type Drafts = Record<string, { text: string; failed: boolean }>;
 type ProfileTab = "Sessions" | "Gallery" | "Posts";
 
 const FILTERS = ["Equipment model", "Object", "Region", "Photo type"];
@@ -69,17 +82,21 @@ function PostCard({
   post,
   onOpenPost,
   onOpenProfile,
+  onOpenMenu,
   imageHeight = 218,
 }: {
   post: Post;
+  onOpenMenu: (target: MenuTarget) => void;
   onOpenPost?: () => void;
   onOpenProfile?: () => void;
   imageHeight?: number;
 }) {
   const s = useStyles(createStyles);
   const { colors, resolvedTheme } = useTheme();
-  const [liked, setLiked] = useState(post.liked);
-  const [saved, setSaved] = useState(post.saved);
+  const { isOnline } = useConnectivity();
+  const isMine = useAuth().user?.id === post.authorId;
+  const { toggleLike, toggleSave, likeFailed, saveFailed } = usePostActions(post);
+  const { liked, saved } = post;
 
   return (
     <Gradient colors={colors.surfaceGradient} angle={145} style={s.postCard}>
@@ -93,10 +110,15 @@ function PostCard({
             {[post.object, post.gear, post.time].filter(Boolean).join(" · ")}
           </AppText>
         </Tap>
-        {post.id === EVENT_POST_ID && <QueuedSyncLabel />}
-        <Tap style={s.more} accessibilityLabel="More options">
-          <Icon icon={MoreHorizontal} size={18} color={colors.textMuted} />
-        </Tap>
+        {!isMine && (
+          <Tap
+            style={s.more}
+            accessibilityLabel={`Report or block ${post.name}`}
+            onPress={() => onOpenMenu({ authorId: post.authorId, name: post.name, postId: post.id })}
+          >
+            <Icon icon={MoreHorizontal} size={18} color={colors.textMuted} />
+          </Tap>
+        )}
       </View>
 
       {post.image && (
@@ -116,163 +138,238 @@ function PostCard({
       </Tap>
 
       <View style={s.postActions}>
-        <Tap style={s.postAction} accessibilityState={{ selected: liked }} accessibilityLabel="Like" onPress={() => setLiked((v) => !v)}>
+        <Tap
+          style={[s.postAction, !isOnline && s.disabled]}
+          disabled={!isOnline}
+          accessibilityState={{ selected: liked, disabled: !isOnline }}
+          accessibilityLabel={`Like, ${post.likes}`}
+          onPress={toggleLike}
+        >
           <Icon icon={Heart} size={17} color={liked ? colors.secondary : colors.textMuted} fill={liked ? colors.secondary : "none"} />
-          <AppText style={[s.postActionLabel, liked && { color: colors.secondary }]}>{post.likes + Number(liked) - Number(post.liked)}</AppText>
+          <AppText style={[s.postActionLabel, liked && { color: colors.secondary }]}>{post.likes}</AppText>
         </Tap>
-        <Tap style={s.postAction} accessibilityLabel="Comments" onPress={onOpenPost}>
+        <Tap style={s.postAction} accessibilityLabel={`Replies, ${post.comments}`} onPress={onOpenPost}>
           <Icon icon={MessageCircle} size={17} color={colors.textMuted} />
           <AppText style={s.postActionLabel}>{post.comments}</AppText>
         </Tap>
         <Tap
-          style={[s.postAction, s.bookmark]}
-          accessibilityLabel={saved ? "Remove bookmark" : "Bookmark post"}
-          onPress={() => setSaved((v) => !v)}
+          style={[s.postAction, s.bookmark, !isOnline && s.disabled]}
+          disabled={!isOnline}
+          accessibilityState={{ selected: saved, disabled: !isOnline }}
+          accessibilityLabel={saved ? "Remove from saved" : "Save post"}
+          onPress={toggleSave}
         >
           <Icon icon={Bookmark} size={17} color={saved ? colors.primary : colors.textMuted} fill={saved ? colors.primary : "none"} />
         </Tap>
       </View>
+      {(likeFailed || saveFailed) && (
+        <View style={s.cardNote}>
+          {likeFailed && <ActionNote>Couldn’t update your like. Try again.</ActionNote>}
+          {saveFailed && <ActionNote>Couldn’t update your saved posts. Try again.</ActionNote>}
+        </View>
+      )}
     </Gradient>
   );
 }
 
-function QuickShareSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+function ReplyItem({ reply, onOpenMenu }: { reply: Reply; onOpenMenu: (target: MenuTarget) => void }) {
   const s = useStyles(createStyles);
   const { colors } = useTheme();
-  const { isOnline, queueItem } = useConnectivity();
-  const [photoName, setPhotoName] = useState("");
-  const [shared, setShared] = useState(false);
-
-  const pickPhoto = async () => {
-    try {
-      const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"] });
-      if (!result.canceled) setPhotoName(result.assets[0].fileName ?? "Night-sky photo");
-    } catch (error) {
-      console.warn("Photo picker failed", error);
-    }
-  };
-
+  const isMine = useAuth().user?.id === reply.authorId;
   return (
-    <Sheet visible={visible} onClose={onClose}>
-      <View style={s.sheetHeading}>
-        <View>
-          <SectionLabel>COMMUNITY</SectionLabel>
-          <AppText style={s.sheetTitle}>Quick Share</AppText>
-        </View>
-        <Tap style={s.sheetClose} accessibilityLabel="Close Quick Share" onPress={onClose}>
-          <Icon icon={X} size={18} color={colors.textMuted} />
-        </Tap>
+    <View style={s.reply}>
+      <InitialsAvatar initials={reply.initials} size={31} tone={isMine ? "secondary" : "primary"} fontSize={8} />
+      <View style={s.replyBody}>
+        <AppText style={s.authorName}>{reply.name}</AppText>
+        <AppText style={s.authorMeta}>{reply.pending ? "Posting…" : reply.time}</AppText>
+        <AppText style={s.replyText}>{reply.text}</AppText>
       </View>
-      {shared ? (
-        <View style={s.shareSuccess}>
-          <Icon icon={Check} size={22} color={colors.primary} />
-          <View style={s.shareSuccessText}>
-            <AppText style={s.shareSuccessTitle}>Shared with your region</AppText>
-            <AppText style={s.small}>Your observation is now in the DFW feed.</AppText>
-          </View>
-        </View>
-      ) : (
-        <>
-          <Tap style={s.photoInput} accessibilityLabel="Choose a night-sky photo" onPress={pickPhoto}>
-            <Icon icon={photoName ? Check : ImagePlus} size={photoName ? 21 : 22} color={colors.primary} />
-            <AppText style={s.photoInputText} numberOfLines={1}>
-              {photoName || "Choose a night-sky photo"}
-            </AppText>
-          </Tap>
-          <TextInput
-            multiline
-            numberOfLines={3}
-            accessibilityLabel="Photo caption"
-            placeholder="What did you observe?"
-            placeholderTextColor={colors.textMuted}
-            style={s.shareCaption}
-          />
-          <Tap
-            style={s.shareSubmit}
-            onPress={() => {
-              if (!isOnline) queueItem();
-              setShared(true);
-            }}
-          >
-            <Icon icon={Send} size={15} color={colors.background} />
-            <AppText style={s.shareSubmitLabel}>Share photo</AppText>
-          </Tap>
-        </>
+      {!isMine && (
+        <Tap
+          style={s.more}
+          accessibilityLabel={`Report or block ${reply.name}`}
+          onPress={() => onOpenMenu({ authorId: reply.authorId, name: reply.name })}
+        >
+          <Icon icon={MoreHorizontal} size={18} color={colors.textMuted} />
+        </Tap>
       )}
-    </Sheet>
+    </View>
   );
 }
 
-function PostDetail({ post, onBack, onOpenProfile }: { post: Post; onBack: () => void; onOpenProfile: () => void }) {
+function LoadMore({ list, label, doneLabel }: { list: Pick<ReturnType<typeof useReplies>, "hasMore" | "loadingMore" | "loadMore">; label: string; doneLabel: string }) {
+  const s = useStyles(createStyles);
+  const { isOnline } = useConnectivity();
+  const disabled = !list.hasMore || !isOnline || list.loadingMore;
+  return (
+    <Tap
+      style={[s.loadMore, disabled && s.loadMoreDisabled]}
+      disabled={disabled}
+      accessibilityState={{ disabled, busy: list.loadingMore }}
+      onPress={list.loadMore}
+    >
+      <AppText style={s.loadMoreLabel}>
+        {!list.hasMore ? doneLabel : !isOnline ? "Reconnect to load more" : list.loadingMore ? "Loading…" : label}
+      </AppText>
+    </Tap>
+  );
+}
+
+function PostDetail({
+  postId,
+  draft,
+  onDraft,
+  onBack,
+  onOpenProfile,
+  onOpenMenu,
+}: {
+  postId: string;
+  draft?: Drafts[string];
+  onDraft: (text: string, failed?: boolean) => void;
+  onBack: () => void;
+  onOpenProfile: () => void;
+  onOpenMenu: (target: MenuTarget) => void;
+}) {
   const s = useStyles(createStyles);
   const { colors } = useTheme();
+  const { isOnline } = useConnectivity();
   const tabBarTop = useTabBarTop();
-  const [reply, setReply] = useState("");
-  const [replySent, setReplySent] = useState(false);
+  const { post, gone, status, retry } = usePost(postId);
+  const replies = useReplies(postId);
+  const block = useBlock(post?.authorId ?? "");
+  const createReply = useCreateReply(postId, (text) => onDraft(text, true));
   const keyboard = useAnimatedKeyboard();
   const composerStyle = useAnimatedStyle(() => ({ bottom: Math.max(tabBarTop + 6, keyboard.height.value + 8) }));
 
+  const text = draft?.text ?? "";
+  const canReply = post !== null && !gone && !block.blocked;
+  const cannotSend = !isOnline || !text.trim() || createReply.pending;
   const submit = () => {
-    if (!reply.trim()) return;
-    setReply("");
-    setReplySent(true);
+    if (!cannotSend && createReply.send(text)) onDraft("");
   };
 
   return (
     <View style={s.fill}>
       <ShellHeader title="Community" />
-      <ScrollView contentContainerStyle={[s.content, { paddingBottom: tabBarTop + 90 }]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={[s.content, { paddingBottom: tabBarTop + 120 }]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         <SubHeader eyebrow="COMMUNITY" title="Observation" onBack={onBack} />
-        <PostCard post={post} imageHeight={258} onOpenProfile={onOpenProfile} />
-
-        <View style={s.thread}>
-          <View style={s.rowHeading}>
-            <SectionLabel>DISCUSSION</SectionLabel>
-            <AppText style={s.small}>{post.comments} {post.comments === 1 ? "reply" : "replies"}</AppText>
-          </View>
-          {/* shortcut: shows the count only, C3 lists the replies themselves */}
-          <AppText style={s.small}>{post.comments ? "Reading replies in the app is coming soon." : "No replies yet."}</AppText>
-          {replySent && (
-            <View style={s.replySent}>
-              <Icon icon={Check} size={13} color={colors.primary} />
-              <AppText style={[s.small, { color: colors.primary }]}>Reply posted</AppText>
-            </View>
-          )}
-        </View>
+        {post && block.blocked ? (
+          <BlockedNotice name={post.name} block={block} />
+        ) : (
+          <ListStateBoundary
+            status={status}
+            onRetry={retry}
+            count={canReply ? 1 : 0}
+            skeletons={1}
+            emptyTitle="This post isn’t available"
+            emptyMessage="It may have been removed since you last saw it."
+          >
+            {post && (
+              <>
+                <PostCard post={post} imageHeight={258} onOpenProfile={onOpenProfile} onOpenMenu={onOpenMenu} />
+                <View style={s.thread}>
+                  <View style={s.rowHeading}>
+                    <SectionLabel>DISCUSSION</SectionLabel>
+                    <AppText style={s.small}>
+                      {post.comments} {post.comments === 1 ? "reply" : "replies"}
+                      {post.comments > 1 ? ", newest first" : ""}
+                    </AppText>
+                  </View>
+                  <ListStateBoundary
+                    status={replies.status}
+                    onRetry={replies.retry}
+                    count={replies.items.length}
+                    skeletons={2}
+                    emptyTitle="No replies yet"
+                    emptyMessage="Ask about the object, the conditions or the gear."
+                  >
+                    {replies.items.map((reply) => (
+                      <ReplyItem key={reply.id} reply={reply} onOpenMenu={onOpenMenu} />
+                    ))}
+                    {replies.hasMore && <LoadMore list={replies} label="Load earlier replies" doneLabel="" />}
+                  </ListStateBoundary>
+                </View>
+              </>
+            )}
+          </ListStateBoundary>
+        )}
       </ScrollView>
 
-      <Animated.View style={[s.composer, composerStyle]}>
-        <InitialsAvatar initials="MV" size={31} tone="secondary" fontSize={8} />
-        <TextInput
-          value={reply}
-          onChangeText={setReply}
-          accessibilityLabel="Write a reply"
-          placeholder="Add a thoughtful reply…"
-          placeholderTextColor={colors.textMuted}
-          returnKeyType="send"
-          onSubmitEditing={submit}
-          style={s.composerInput}
-        />
-        <Tap style={s.composerSend} accessibilityLabel="Post reply" onPress={submit}>
-          <Icon icon={Send} size={15} color={colors.background} />
-        </Tap>
-      </Animated.View>
+      {canReply && (
+        <Animated.View style={[s.composer, composerStyle]}>
+          {!isOnline ? (
+            <ActionNote>You’re offline. Your reply stays here until you reconnect and send it.</ActionNote>
+          ) : (
+            draft?.failed && <ActionNote>Couldn’t post your reply. It’s still here, try again.</ActionNote>
+          )}
+          <View style={s.composerRow}>
+            <TextInput
+              value={text}
+              // Locked while sending, so a reply that comes back can't overwrite a newer one.
+              editable={!createReply.pending}
+              onChangeText={(value) => onDraft(value)}
+              maxLength={REPLY_MAX_LENGTH}
+              accessibilityLabel="Write a reply"
+              placeholder={createReply.pending ? "Posting…" : "Add a thoughtful reply…"}
+              placeholderTextColor={colors.textMuted}
+              returnKeyType="send"
+              onSubmitEditing={submit}
+              style={s.composerInput}
+            />
+            <Tap
+              style={[s.composerSend, cannotSend && s.disabled]}
+              disabled={cannotSend}
+              accessibilityState={{ disabled: cannotSend, busy: createReply.pending }}
+              accessibilityLabel="Post reply"
+              onPress={submit}
+            >
+              <Icon icon={Send} size={15} color={colors.background} />
+            </Tap>
+          </View>
+        </Animated.View>
+      )}
     </View>
   );
 }
 
-function UserProfile({ post, onBack, onOpenPost }: { post: Post; onBack: () => void; onOpenPost: () => void }) {
-  const s = useStyles(createStyles);
-  const { colors } = useTheme();
-  const { width } = useWindowDimensions();
-  const [following, setFollowing] = useState(post.following);
-  const [tab, setTab] = useState<ProfileTab>("Gallery");
-  const tile = (width - 40 - 8) / 3;
-
+function UserProfile({
+  postId,
+  onBack,
+  onOpenPost,
+  onOpenMenu,
+}: {
+  postId: string;
+  onBack: () => void;
+  onOpenPost: () => void;
+  onOpenMenu: (target: MenuTarget) => void;
+}) {
+  const { post, status, retry } = usePost(postId);
   return (
     <ShellScreen title="Community" contentStyle={{ paddingTop: 10, paddingBottom: 126 }}>
       <SubHeader eyebrow="ASTRONOMER" title="Profile" onBack={onBack} />
+      <ListStateBoundary status={status} onRetry={retry} count={post ? 1 : 0} emptyTitle="This profile isn’t available">
+        {post && <ProfileBody post={post} onOpenPost={onOpenPost} onOpenMenu={onOpenMenu} />}
+      </ListStateBoundary>
+    </ShellScreen>
+  );
+}
 
+function ProfileBody({ post, onOpenPost, onOpenMenu }: { post: Post; onOpenPost: () => void; onOpenMenu: (target: MenuTarget) => void }) {
+  const s = useStyles(createStyles);
+  const { colors } = useTheme();
+  const { width } = useWindowDimensions();
+  const { isOnline } = useConnectivity();
+  const isMine = useAuth().user?.id === post.authorId;
+  const follow = useFollow(post);
+  const block = useBlock(post.authorId);
+  const { following } = post;
+  const [tab, setTab] = useState<ProfileTab>("Gallery");
+  const tile = (width - 40 - 8) / 3;
+
+  if (block.blocked) return <BlockedNotice name={post.name} block={block} />;
+
+  return (
+    <>
       <View style={s.hero}>
         <Gradient colors={[alpha(colors.primary, 0.08), alpha(colors.secondary, 0.07)]} angle={140} style={StyleSheet.absoluteFill} />
         <CommunityAvatar post={post} large />
@@ -285,14 +382,29 @@ function UserProfile({ post, onBack, onOpenPost }: { post: Post; onBack: () => v
             </View>
           )}
         </View>
-        <Tap
-          style={[s.followButton, following && s.followButtonFollowing]}
-          accessibilityState={{ selected: following }}
-          onPress={() => setFollowing((v) => !v)}
-        >
-          <Icon icon={following ? Check : UserPlus} size={14} color={following ? colors.primary : colors.background} />
-          <AppText style={[s.followLabel, following && { color: colors.primary }]}>{following ? "Following" : "Follow"}</AppText>
-        </Tap>
+        {!isMine && (
+          <View style={s.heroActions}>
+            <Tap
+              style={[s.followButton, following && s.followButtonFollowing, !isOnline && s.disabled]}
+              disabled={!isOnline}
+              accessibilityState={{ selected: following, disabled: !isOnline }}
+              accessibilityLabel={following ? `Unfollow ${post.name}` : `Follow ${post.name}`}
+              onPress={follow.toggle}
+            >
+              <Icon icon={following ? Check : UserPlus} size={14} color={following ? colors.primary : colors.background} />
+              <AppText style={[s.followLabel, following && { color: colors.primary }]}>{following ? "Following" : "Follow"}</AppText>
+            </Tap>
+            <Tap
+              style={s.more}
+              accessibilityLabel={`Report or block ${post.name}`}
+              onPress={() => onOpenMenu({ authorId: post.authorId, name: post.name })}
+            >
+              <Icon icon={MoreHorizontal} size={18} color={colors.textMuted} />
+            </Tap>
+          </View>
+        )}
+        {!isOnline && !isMine && <ActionNote>You’re offline. Reconnect to follow or unfollow.</ActionNote>}
+        {follow.failed && <ActionNote>{`Couldn’t update who you follow. Try again.`}</ActionNote>}
       </View>
 
       {post.gear !== "" && (
@@ -321,7 +433,7 @@ function UserProfile({ post, onBack, onOpenPost }: { post: Post; onBack: () => v
         ))}
       </View>
 
-      {/* shortcut: built from the one post that was opened, C3 loads the author's own profile */}
+      {/* shortcut: built from the one post that was opened, load the author's own posts when profiles are built */}
       {tab === "Gallery" && (
         <View style={s.gallery} accessibilityLabel={`${post.name}'s gallery`}>
           <ListStateBoundary count={post.image ? 1 : 0} emptyTitle="No photo with this post" emptyMessage="Plenty of good observing never touches a camera.">
@@ -342,44 +454,63 @@ function UserProfile({ post, onBack, onOpenPost }: { post: Post; onBack: () => v
 
       {tab === "Posts" && (
         <View style={{ marginTop: 10 }}>
-          <PostCard post={post} onOpenPost={onOpenPost} />
+          <PostCard post={post} onOpenPost={onOpenPost} onOpenMenu={onOpenMenu} />
         </View>
       )}
-    </ShellScreen>
+    </>
   );
 }
 
 export function CommunityScreen() {
+  // Home opens a post here with `post=<id>`. The key starts over on that post whatever was open before.
+  const { post } = useLocalSearchParams<{ post?: string }>();
+  const [drafts, setDrafts] = useState<Drafts>({});
+  const [menu, setMenu] = useState<MenuTarget | null>(null);
+  return (
+    <>
+      <CommunityViews
+        key={post ?? ""}
+        linkedPostId={post}
+        drafts={drafts}
+        onDraft={(postId, text, failed = false) => setDrafts((current) => ({ ...current, [postId]: { text, failed } }))}
+        onOpenMenu={setMenu}
+      />
+      {/* Kept outside the views: blocking someone removes the card it was opened from, and the undo has to outlive it. */}
+      {menu && <PersonMenu target={menu} onClose={() => setMenu(null)} />}
+    </>
+  );
+}
+
+function CommunityViews({
+  linkedPostId,
+  drafts,
+  onDraft,
+  onOpenMenu,
+}: {
+  linkedPostId?: string;
+  drafts: Drafts;
+  onDraft: (postId: string, text: string, failed?: boolean) => void;
+  onOpenMenu: (target: MenuTarget) => void;
+}) {
   const s = useStyles(createStyles);
   const { colors } = useTheme();
-  const tabBarTop = useTabBarTop();
-  // The Perseids event flow lands here with `eventPost=1` (and optionally a caption) to show the new post first.
+  const router = useRouter();
+  // The event flow's Quick Share lands here with `eventPost=1` and a caption, but posting doesn't exist until C2.
   const params = useLocalSearchParams<{ eventPost?: string; caption?: string }>();
-  const [view, setView] = useState<CommunityView>("feed");
+  const [view, setView] = useState<CommunityView>(linkedPostId ? "detail" : "feed");
   const [segment, setSegment] = useState<FeedSegment>("Region");
-  const [selectedPost, setSelectedPost] = useState<Post | null>(null);
+  const [selectedId, setSelectedId] = useState(linkedPostId ?? "");
   const [query, setQuery] = useState("");
   const [activeFilter, setActiveFilter] = useState("");
-  const [quickShareOpen, setQuickShareOpen] = useState(false);
 
   const { isOnline } = useConnectivity();
   const homeRegion = useHomeRegion();
   const feed = useFeed(segment);
-  // Stand-in until C2 really posts it, so it sits on top of the feed even when the feed itself can't load.
-  const eventPosts = params.eventPost === "1" && segment === "Region" ? [buildEventPost(params.caption)] : [];
   const regionLabel = homeRegion === null ? "ALL REGIONS" : (homeRegion?.toUpperCase() ?? "YOUR REGION");
   const feedLabel = segment === "Region" ? regionLabel : segment === "Following" ? "PEOPLE YOU FOLLOW" : "SAVED POSTS";
-  const loadMoreLabel = !feed.hasMore
-    ? "You’re all caught up"
-    : !isOnline
-      ? "Reconnect to load more"
-      : feed.loadingMore
-        ? "Loading…"
-        : "Load more";
-  const loadMoreDisabled = !feed.hasMore || !isOnline || feed.loadingMore;
 
   // shortcut: searches only the posts already loaded in this segment, C4 searches on the server
-  const searchResults = [...eventPosts, ...feed.items].filter((post) => {
+  const searchResults = feed.items.filter((post) => {
     const searchMatch = `${post.name} ${post.object} ${post.gear} ${post.region}`.toLowerCase().includes(query.toLowerCase());
     if (activeFilter === "Region") return searchMatch && (!homeRegion || post.region === homeRegion);
     if (activeFilter === "Photo type") return searchMatch && ["Tracked", "Stacked"].includes(post.photoType);
@@ -387,20 +518,38 @@ export function CommunityScreen() {
     return searchMatch;
   });
 
-  const openPost = (post: Post) => {
-    setSelectedPost(post);
-    setView("detail");
+  const open = (next: "detail" | "profile", postId: string) => {
+    setSelectedId(postId);
+    setView(next);
   };
-  const openProfile = (post: Post) => {
-    setSelectedPost(post);
-    setView("profile");
+  const backToFeed = () => {
+    setView("feed");
+    if (linkedPostId) router.setParams({ post: undefined });
   };
+  const renderPost = (post: Post) => (
+    <PostCard
+      key={post.id}
+      post={post}
+      onOpenPost={() => open("detail", post.id)}
+      onOpenProfile={() => open("profile", post.id)}
+      onOpenMenu={onOpenMenu}
+    />
+  );
 
-  if (view === "detail" && selectedPost) {
-    return <PostDetail post={selectedPost} onBack={() => setView("feed")} onOpenProfile={() => openProfile(selectedPost)} />;
+  if (view === "detail") {
+    return (
+      <PostDetail
+        postId={selectedId}
+        draft={drafts[selectedId]}
+        onDraft={(text, failed) => onDraft(selectedId, text, failed)}
+        onBack={backToFeed}
+        onOpenProfile={() => setView("profile")}
+        onOpenMenu={onOpenMenu}
+      />
+    );
   }
-  if (view === "profile" && selectedPost) {
-    return <UserProfile post={selectedPost} onBack={() => setView("feed")} onOpenPost={() => openPost(selectedPost)} />;
+  if (view === "profile") {
+    return <UserProfile postId={selectedId} onBack={backToFeed} onOpenPost={() => setView("detail")} onOpenMenu={onOpenMenu} />;
   }
 
   return (
@@ -445,17 +594,13 @@ export function CommunityScreen() {
               <AppText style={s.small}>{searchResults.length} observations</AppText>
             </View>
             <ListStateBoundary
-              status={eventPosts.length ? "ready" : feed.status}
+              status={feed.status}
               onRetry={feed.retry}
               count={searchResults.length}
               emptyTitle="No matching observations"
               emptyMessage="Search covers the posts loaded in your feed so far. Try another object, or load more posts first."
             >
-              <View style={s.feed}>
-                {searchResults.map((post) => (
-                  <PostCard key={post.id} post={post} onOpenPost={() => openPost(post)} onOpenProfile={() => openProfile(post)} />
-                ))}
-              </View>
+              <View style={s.feed}>{searchResults.map(renderPost)}</View>
             </ListStateBoundary>
           </>
         ) : (
@@ -487,45 +632,41 @@ export function CommunityScreen() {
                 <View style={s.regionDot} />
                 <AppText style={s.regionText}>{feedLabel}</AppText>
               </View>
+              {!isOnline && <AppText style={s.small}>Reconnect to like, save or reply</AppText>}
             </View>
 
             <View style={s.feed}>
-              {eventPosts.map((post) => (
-                <PostCard key={post.id} post={post} onOpenPost={() => openPost(post)} onOpenProfile={() => openProfile(post)} />
-              ))}
+              {params.eventPost === "1" && (
+                <View style={s.notShared} accessibilityRole="alert">
+                  <AppText style={s.authorName}>Your photo wasn’t shared</AppText>
+                  <AppText style={s.authorMeta}>
+                    {params.caption ? "Posting isn’t available yet. Here is your caption if you want to keep it:" : "Posting isn’t available yet."}
+                  </AppText>
+                  {params.caption && (
+                    <AppText style={s.replyText} selectable>
+                      {params.caption}
+                    </AppText>
+                  )}
+                </View>
+              )}
               <ListStateBoundary
                 status={feed.status}
                 onRetry={feed.retry}
-                count={eventPosts.length + feed.items.length}
+                count={feed.items.length}
                 skeletons={2}
                 emptyTitle={EMPTY_FEED[segment].title}
                 emptyMessage={EMPTY_FEED[segment].message}
               >
-                {feed.items.map((post) => (
-                  <PostCard key={post.id} post={post} onOpenPost={() => openPost(post)} onOpenProfile={() => openProfile(post)} />
-                ))}
+                {feed.items.map(renderPost)}
               </ListStateBoundary>
             </View>
 
             {feed.status === "ready" && feed.items.length > 0 && (
-              <Tap
-                style={[s.loadMore, loadMoreDisabled && s.loadMoreDisabled]}
-                disabled={loadMoreDisabled}
-                accessibilityState={{ disabled: loadMoreDisabled, busy: feed.loadingMore }}
-                onPress={feed.loadMore}
-              >
-                <AppText style={s.loadMoreLabel}>{loadMoreLabel}</AppText>
-              </Tap>
+              <LoadMore list={feed} label="Load more" doneLabel="You’re all caught up" />
             )}
           </>
         )}
       </ShellScreen>
-
-      <Tap style={[s.quickShare, { bottom: tabBarTop + 12 }]} onPress={() => setQuickShareOpen(true)}>
-        <Icon icon={Camera} size={16} color={colors.background} />
-        <AppText style={s.quickShareLabel}>Quick Share</AppText>
-      </Tap>
-      <QuickShareSheet visible={quickShareOpen} onClose={() => setQuickShareOpen(false)} />
     </View>
   );
 }
@@ -603,23 +744,6 @@ const createStyles = (c: Palette) =>
     },
     loadMoreDisabled: { opacity: 0.62 },
     loadMoreLabel: { ...font(10, 650), color: c.secondary },
-    quickShare: {
-      position: "absolute",
-      zIndex: 4,
-      left: 22,
-      minHeight: 44,
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 7,
-      paddingHorizontal: 14,
-      borderRadius: 999,
-      backgroundColor: c.primary,
-      shadowColor: c.primary,
-      shadowOpacity: 0.22,
-      shadowRadius: 12,
-      shadowOffset: { width: 0, height: 8 },
-    },
-    quickShareLabel: { ...font(10, 650), color: c.background },
     searchHeading: { flexDirection: "row", alignItems: "center", gap: 8 },
     roundButton: {
       width: 38,
@@ -657,27 +781,18 @@ const createStyles = (c: Palette) =>
     },
     filterChipActive: { borderColor: c.secondary, backgroundColor: alpha(c.secondary, 0.07) },
     thread: { marginTop: 22 },
-    replySent: {
-      minHeight: 35,
-      marginTop: 10,
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 5,
-      borderWidth: 1,
-      borderColor: alpha(c.primary, 0.3),
-      borderRadius: 12,
-      backgroundColor: alpha(c.primary, 0.06),
-    },
+    reply: { flexDirection: "row", gap: 9, paddingVertical: 11, borderTopWidth: 1, borderTopColor: c.line },
+    replyBody: { flex: 1, minWidth: 0, gap: 4 },
+    replyText: { ...font(10, 400, { leading: 1.55 }) },
+    notShared: { gap: 6, padding: 15, borderWidth: 1, borderColor: alpha(c.secondary, 0.38), borderRadius: 18, backgroundColor: c.surface },
+    disabled: { opacity: 0.5 },
+    cardNote: { paddingHorizontal: 13, paddingBottom: 12 },
     composer: {
       position: "absolute",
       left: 20,
       right: 20,
       zIndex: 4,
       minHeight: 57,
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 8,
       paddingVertical: 8,
       paddingHorizontal: 9,
       borderWidth: 1,
@@ -689,16 +804,15 @@ const createStyles = (c: Palette) =>
       shadowRadius: 16,
       shadowOffset: { width: 0, height: 10 },
     },
+    composerRow: { flexDirection: "row", alignItems: "center", gap: 8 },
     composerInput: { ...font(9), flex: 1, minWidth: 0, minHeight: 40, color: c.textPrimary },
     composerSend: { width: 32, height: 32, alignItems: "center", justifyContent: "center", borderRadius: 16, backgroundColor: c.primary },
     hero: { padding: 18, overflow: "hidden", borderWidth: 1, borderColor: c.line, borderRadius: 20, backgroundColor: c.surface },
     profileName: { marginTop: 12 },
     profileNameText: { ...font(20, 650, { tracking: -0.035 }) },
     profileLocation: { marginTop: 5, flexDirection: "row", alignItems: "center", gap: 4 },
+    heroActions: { position: "absolute", top: 23, right: 12, flexDirection: "row", alignItems: "center", gap: 6 },
     followButton: {
-      position: "absolute",
-      top: 23,
-      right: 18,
       minHeight: 35,
       flexDirection: "row",
       alignItems: "center",
@@ -730,57 +844,4 @@ const createStyles = (c: Palette) =>
     profileTabLabel: { ...font(9, 600), color: c.textMuted },
     gallery: { marginTop: 10 },
     galleryTile: { borderRadius: 8, backgroundColor: c.surface },
-    sheetHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-    sheetTitle: { ...font(22, 650, { tracking: -0.035 }), marginTop: 4 },
-    sheetClose: { width: 36, height: 36, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: c.line, borderRadius: 18 },
-    photoInput: {
-      minHeight: 96,
-      marginTop: 17,
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 7,
-      borderWidth: 1,
-      borderStyle: "dashed",
-      borderColor: alpha(c.primary, 0.38),
-      borderRadius: 16,
-      backgroundColor: alpha(c.primary, 0.05),
-    },
-    photoInputText: { ...font(9), maxWidth: 260, color: c.textMuted },
-    shareCaption: {
-      ...font(10),
-      minHeight: 78,
-      marginTop: 10,
-      padding: 11,
-      borderWidth: 1,
-      borderColor: c.line,
-      borderRadius: 14,
-      color: c.textPrimary,
-      backgroundColor: alpha(c.background, 0.18),
-      textAlignVertical: "top",
-    },
-    shareSubmit: {
-      minHeight: 44,
-      marginTop: 10,
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 7,
-      borderRadius: 999,
-      backgroundColor: c.primary,
-    },
-    shareSubmitLabel: { ...font(10, 650), color: c.background },
-    shareSuccess: {
-      minHeight: 92,
-      marginTop: 18,
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 12,
-      padding: 15,
-      borderWidth: 1,
-      borderColor: alpha(c.primary, 0.35),
-      borderRadius: 17,
-      backgroundColor: alpha(c.primary, 0.07),
-    },
-    shareSuccessText: { gap: 4 },
-    shareSuccessTitle: { ...font(10, 600) },
   });

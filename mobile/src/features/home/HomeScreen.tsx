@@ -1,10 +1,14 @@
 import { useRouter } from "expo-router";
 import { Bookmark, Heart, MapPin, MessageCircle, Orbit, Sparkles, X } from "lucide-react-native";
+import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import Svg, { Defs, Ellipse, RadialGradient, Stop } from "react-native-svg";
 
-import { getUserStats, type Post, useFeed, useHomeRegion } from "@/data";
+import { getUserStats, type Post, useFeed, useHomeRegion, usePostActions } from "@/data";
+import { ActionNote, type MenuTarget, PersonMenu } from "@/features/community/PersonMenu";
 import { ShellScreen } from "@/shell/ShellScreen";
+import { useAuth } from "@/state/auth";
+import { useConnectivity } from "@/state/connectivity";
 import { useOnboarding } from "@/state/onboarding";
 import { alpha, font, type Palette, useStyles, useTheme } from "@/theme";
 import { ListStateBoundary } from "@/ui/ListStateBoundary";
@@ -23,9 +27,13 @@ function toneColor(colors: Palette, tone: Tone) {
   return tone === "blue" ? colors.tertiary : tone === "teal" ? colors.primary : colors.secondary;
 }
 
-function PostCard({ post, tone }: { post: Post; tone: Tone }) {
+function PostCard({ post, tone, onOpenMenu }: { post: Post; tone: Tone; onOpenMenu: (target: MenuTarget) => void }) {
   const s = useStyles(createStyles);
   const { colors } = useTheme();
+  const router = useRouter();
+  const { isOnline } = useConnectivity();
+  const isMine = useAuth().user?.id === post.authorId;
+  const { toggleLike, toggleSave, likeFailed, saveFailed } = usePostActions(post);
   const accent = tone === "violet" ? colors.secondary : colors.primary;
 
   return (
@@ -40,11 +48,17 @@ function PostCard({ post, tone }: { post: Post; tone: Tone }) {
             {[post.object, post.gear, post.time].filter(Boolean).join(" · ")}
           </AppText>
         </View>
-        <Tap style={s.postMenu} accessibilityLabel={`More from ${post.name}`}>
-          {[0, 1, 2].map((dot) => (
-            <View key={dot} style={s.postMenuDot} />
-          ))}
-        </Tap>
+        {!isMine && (
+          <Tap
+            style={s.postMenu}
+            accessibilityLabel={`Report or block ${post.name}`}
+            onPress={() => onOpenMenu({ authorId: post.authorId, name: post.name, postId: post.id })}
+          >
+            {[0, 1, 2].map((dot) => (
+              <View key={dot} style={s.postMenuDot} />
+            ))}
+          </Tap>
+        )}
       </View>
 
       <AppText style={s.postCopy}>{post.caption}</AppText>
@@ -67,18 +81,37 @@ function PostCard({ post, tone }: { post: Post; tone: Tone }) {
       )}
 
       <View style={s.postActions}>
-        <Tap style={s.postAction} accessibilityLabel={`Like ${post.name}'s observation`}>
-          <Icon icon={Heart} size={17} color={colors.textMuted} />
-          <AppText style={s.postActionLabel}>{post.likes}</AppText>
+        <Tap
+          style={[s.postAction, !isOnline && s.disabled]}
+          disabled={!isOnline}
+          accessibilityState={{ selected: post.liked, disabled: !isOnline }}
+          accessibilityLabel={`Like ${post.name}'s observation, ${post.likes}`}
+          onPress={toggleLike}
+        >
+          <Icon icon={Heart} size={17} color={post.liked ? colors.secondary : colors.textMuted} fill={post.liked ? colors.secondary : "none"} />
+          <AppText style={[s.postActionLabel, post.liked && { color: colors.secondary }]}>{post.likes}</AppText>
         </Tap>
-        <Tap style={s.postAction} accessibilityLabel={`Comment on ${post.name}'s observation`}>
+        <Tap
+          style={s.postAction}
+          accessibilityLabel={`Open replies to ${post.name}'s observation, ${post.comments}`}
+          onPress={() => router.navigate({ pathname: "/community", params: { post: post.id } })}
+        >
           <Icon icon={MessageCircle} size={17} color={colors.textMuted} />
           <AppText style={s.postActionLabel}>{post.comments}</AppText>
         </Tap>
-        <Tap style={[s.postAction, s.bookmark]} accessibilityLabel={`Bookmark ${post.name}'s observation`}>
-          <Icon icon={Bookmark} size={17} color={colors.textMuted} />
+        <Tap
+          style={[s.postAction, s.bookmark, !isOnline && s.disabled]}
+          disabled={!isOnline}
+          accessibilityState={{ selected: post.saved, disabled: !isOnline }}
+          accessibilityLabel={post.saved ? `Remove ${post.name}'s observation from saved` : `Save ${post.name}'s observation`}
+          onPress={toggleSave}
+        >
+          <Icon icon={Bookmark} size={17} color={post.saved ? colors.primary : colors.textMuted} fill={post.saved ? colors.primary : "none"} />
         </Tap>
       </View>
+      {!isOnline && <ActionNote>You’re offline. Reconnect to like or save.</ActionNote>}
+      {likeFailed && <ActionNote>Couldn’t update your like. Try again.</ActionNote>}
+      {saveFailed && <ActionNote>Couldn’t update your saved posts. Try again.</ActionNote>}
     </Gradient>
   );
 }
@@ -90,6 +123,7 @@ export function HomeScreen() {
   const { showFirstSessionPrompt, dismissFirstSessionPrompt } = useOnboarding();
   const feed = useFeed("Region");
   const homeRegion = useHomeRegion();
+  const [menu, setMenu] = useState<MenuTarget | null>(null);
   const posts = feed.items.slice(0, POST_TONES.length);
   const openStarmap = () => router.navigate("/starmap");
 
@@ -178,7 +212,7 @@ export function HomeScreen() {
         >
           <View style={s.postList}>
             {posts.map((post, index) => (
-              <PostCard post={post} tone={POST_TONES[index]} key={post.id} />
+              <PostCard post={post} tone={POST_TONES[index]} onOpenMenu={setMenu} key={post.id} />
             ))}
           </View>
           <Tap style={s.seeAll} accessibilityRole="link" onPress={() => router.navigate("/community")}>
@@ -186,6 +220,7 @@ export function HomeScreen() {
           </Tap>
         </ListStateBoundary>
       </View>
+      {menu && <PersonMenu target={menu} onClose={() => setMenu(null)} />}
     </ShellScreen>
   );
 }
@@ -330,7 +365,8 @@ const createStyles = (c: Palette) =>
     postActions: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 8 },
     postAction: { minHeight: 32, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 8 },
     postActionLabel: { ...font(10), color: c.textMuted },
-    bookmark: { marginLeft: "auto", paddingHorizontal: 7 },
+    bookmark: { marginLeft: "auto" },
+    disabled: { opacity: 0.5 },
     seeAll: {
       width: "100%",
       minHeight: 44,
