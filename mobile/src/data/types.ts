@@ -57,18 +57,6 @@ export type Reply = {
   depth: number;
 };
 
-/** Compact post shown in Home's "From your region" preview. */
-export type RegionalPostPreview = {
-  initials: string;
-  name: string;
-  details: string;
-  text: string;
-  image: string;
-  imageAlt: string;
-  likes: number;
-  comments: number;
-};
-
 /** Server-only (Supabase): marketplace. */
 export type Listing = {
   id: string;
