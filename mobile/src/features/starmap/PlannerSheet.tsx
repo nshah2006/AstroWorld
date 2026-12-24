@@ -70,6 +70,7 @@ export function PlannerSheet({ visible, onClose }: { visible: boolean; onClose: 
   const insets = useSafeAreaInsets();
   const { addSite } = usePlanning();
   const [accepted, setAccepted] = useState(false);
+  const [siteError, setSiteError] = useState(false);
   const [alternative, setAlternative] = useState(false);
   const [selectedTargets, setSelectedTargets] = useState(() => new Set(["m42", "jupiter-plan"]));
   const [toastVisible, setToastVisible] = useState(false);
@@ -81,9 +82,14 @@ export function PlannerSheet({ visible, onClose }: { visible: boolean; onClose: 
     if (toastTimer.current) clearTimeout(toastTimer.current);
   }, []);
 
-  const acceptSite = () => {
-    addSite({ id: site.id, name: site.name, location: site.location, bortle: site.bortle, lastVisited: "Not visited", distance: site.distance });
-    setAccepted(true);
+  const acceptSite = async () => {
+    setSiteError(false);
+    try {
+      await addSite(site);
+      setAccepted(true);
+    } catch {
+      setSiteError(true);
+    }
   };
 
   const toggleTarget = (id: string) =>
@@ -178,6 +184,11 @@ export function PlannerSheet({ visible, onClose }: { visible: boolean; onClose: 
                     The western horizon stays clear after 8 PM, with much darker skies that reveal faint nebula detail and
                     improve contrast on all five suggested targets.
                   </AppText>
+                  {siteError && (
+                    <AppText style={[s.body, { marginTop: 12, color: colors.secondary }]} accessibilityRole="alert">
+                      Couldn&apos;t save this site on your device. Try again.
+                    </AppText>
+                  )}
                   <View style={s.actions}>
                     <Tap style={[s.primaryButton, { flex: 0.85 }]} onPress={acceptSite}>
                       <AppText style={[s.buttonLabel, { color: colors.background }]}>Accept</AppText>
@@ -187,6 +198,7 @@ export function PlannerSheet({ visible, onClose }: { visible: boolean; onClose: 
                       onPress={() => {
                         setAlternative((current) => !current);
                         setAccepted(false);
+                        setSiteError(false);
                       }}
                     >
                       <AppText style={[s.buttonLabel, { color: colors.secondary }]}>See alternatives</AppText>

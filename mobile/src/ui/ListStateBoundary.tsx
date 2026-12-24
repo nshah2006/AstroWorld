@@ -51,7 +51,7 @@ export function ListStateBoundary({
       <View style={s.feedback} accessibilityRole="alert">
         <Icon icon={WifiOff} size={23} color={colors.secondary} />
         <AppText style={s.feedbackTitle}>You’re offline</AppText>
-        <AppText style={s.feedbackCopy}>This needs a connection. It will load when you’re back online.</AppText>
+        <AppText style={s.feedbackCopy}>This list will load when you’re back online.</AppText>
       </View>
     );
   }

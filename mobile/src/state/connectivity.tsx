@@ -1,53 +1,38 @@
 import { useNetworkState } from "expo-network";
-import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, type ReactNode, useContext, useMemo } from "react";
 
-import { useAuth } from "@/state/auth";
+import { useQuery, useStatus } from "@/sync/local";
+import { type SyncState, toSyncState } from "@/sync/syncState";
 
 type ConnectivityContextValue = {
+  /** Device network. Server-only features (feed, market, messages) depend on this one. */
   isOnline: boolean;
+  /** Local-first data: sessions, gear, sites. */
+  syncState: SyncState;
+  /** Local changes waiting to upload. One save counts once, however many rows it wrote. */
   queuedItems: number;
+  /** @deprecated Does nothing: queuedItems counts real local writes. Remove with its last caller. */
   queueItem: () => void;
 };
+
+// Reading data_owner also re-runs the count when another user signs in and the old queue has been cleared.
+const WAITING_SQL = `SELECT count(DISTINCT tx_id) AS count FROM ps_crud WHERE EXISTS (SELECT 1 FROM data_owner)`;
+
+const queueItem = () => {};
 
 const ConnectivityContext = createContext<ConnectivityContextValue | null>(null);
 
 export function ConnectivityProvider({ children }: { children: ReactNode }) {
   const network = useNetworkState();
+  const status = useStatus();
+  const { data } = useQuery<{ count: number }>(WAITING_SQL, [], { reportFetching: false });
 
   // Unknown reachability (still resolving) counts as online.
   const isOnline = network.isInternetReachable !== false && network.isConnected !== false;
+  const queuedItems = data[0]?.count ?? 0;
+  const syncState = toSyncState(isOnline, queuedItems, status);
 
-  const [queuedItems, setQueuedItems] = useState(0);
-
-  const userId = useAuth().user?.id ?? null;
-  const [previousUserId, setPreviousUserId] = useState(userId);
-
-  if (previousUserId !== userId) {
-    setPreviousUserId(userId);
-    setQueuedItems(0);
-  }
-
-  const wasOnline = useRef(isOnline);
-
-  useEffect(() => {
-    if (isOnline && !wasOnline.current) {
-      const timeout = setTimeout(() => setQueuedItems(0), 1400);
-      wasOnline.current = isOnline;
-      return () => clearTimeout(timeout);
-    }
-    wasOnline.current = isOnline;
-  }, [isOnline, userId]);
-
-  const value = useMemo(
-    () => ({
-      isOnline,
-      queuedItems,
-      queueItem: () => {
-        if (!isOnline) setQueuedItems((current) => current + 1);
-      },
-    }),
-    [isOnline, queuedItems],
-  );
+  const value = useMemo(() => ({ isOnline, syncState, queuedItems, queueItem }), [isOnline, syncState, queuedItems]);
 
   return <ConnectivityContext.Provider value={value}>{children}</ConnectivityContext.Provider>;
 }
