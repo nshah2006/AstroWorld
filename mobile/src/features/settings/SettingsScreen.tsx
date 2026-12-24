@@ -12,6 +12,8 @@ import {
   type LucideIcon,
   Moon,
   Ruler,
+  Sparkles,
+  Trash2,
   UserRound,
 } from "lucide-react-native";
 import { StyleSheet, View } from "react-native";
@@ -36,8 +38,10 @@ const PREFERENCE_ROWS: Row[] = [
 
 const ACCOUNT_ROWS: Row[] = [
   { icon: UserRound, title: "Account", subtitle: "Profile, email, and connected services" },
-  { icon: FileText, title: "Terms of Use" },
-  { icon: LockKeyhole, title: "Privacy Policy" },
+  { icon: FileText, title: "Terms of Service", href: "/legal/terms" },
+  { icon: LockKeyhole, title: "Privacy Policy", href: "/legal/privacy" },
+  { icon: Sparkles, title: "Credits", subtitle: "Star data sources and licences", href: "/legal/credits" },
+  { icon: Trash2, title: "Delete account", subtitle: "Permanently remove your account and data", href: "/delete-account" },
 ];
 
 function SettingsGroup({ rows }: { rows: Row[] }) {

@@ -1,7 +1,17 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 
+import {
+  acceptanceToCopy,
+  mayEnterApp,
+  metadataAcceptance,
+  type TermsStatus,
+  termsStatus,
+} from "@/features/legal/termsGate";
+import { supabase } from "@/lib/supabase";
 import { LAST_PLACE_KEY } from "@/sky/usePlace";
+import { useAuth } from "@/state/auth";
+import { saveProfileTerms, useProfileTerms } from "@/state/localAccount";
 
 const ONBOARDING_KEY = "astroworld-onboarding";
 const PROMPT_KEY = "astroworld-first-session-prompt";
@@ -9,6 +19,11 @@ const PROMPT_KEY = "astroworld-first-session-prompt";
 type OnboardingContextValue = {
   /** null while the stored flag is still loading. */
   complete: boolean | null;
+  /** Whether the signed-in person has accepted the terms. */
+  terms: TermsStatus;
+  acceptTerms: () => Promise<{ error: string | null }>;
+  /** Signed in, terms accepted, and set up. The only way past onboarding. */
+  canEnterApp: boolean;
   finishOnboarding: () => void;
   resetOnboarding: () => Promise<void>;
   showFirstSessionPrompt: boolean;
@@ -39,9 +54,46 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
       });
   }, []);
 
+  const { user } = useAuth();
+  const userId = user?.id ?? null;
+  const { profile, loading: profileLoading } = useProfileTerms(userId);
+  const metadataAt = metadataAcceptance(user?.user_metadata);
+  const status = termsStatus(metadataAt, profile, profileLoading);
+
+  // Remembered while the app runs, so clearing the local profile (account deletion) does not ask the person again.
+  const [acceptedBy, setAcceptedBy] = useState<string | null>(null);
+  if (userId && status === "accepted" && acceptedBy !== userId) setAcceptedBy(userId);
+  const terms = userId && acceptedBy === userId ? "accepted" : status;
+  const canEnterApp = mayEnterApp(userId !== null, complete === true, terms);
+
+  // Sign-up can only record acceptance with the account; this moves it to the profile once that has synced.
+  const toCopy = acceptanceToCopy(metadataAt, profile);
+  useEffect(() => {
+    if (userId && toCopy) {
+      saveProfileTerms(userId, toCopy).catch(() => console.warn("Could not save terms acceptance to the profile"));
+    }
+  }, [userId, toCopy]);
+
   const value = useMemo<OnboardingContextValue>(
     () => ({
       complete,
+      terms,
+      acceptTerms: async () => {
+        if (!userId) return { error: "Sign in first." };
+        const acceptedAt = new Date().toISOString();
+        const saveToAccount = () => supabase.auth.updateUser({ data: { terms_accepted_at: acceptedAt } });
+        try {
+          await saveProfileTerms(userId, acceptedAt);
+        } catch {
+          // No local database: the account is then the only record, so it has to succeed.
+          const { error } = await saveToAccount();
+          return { error: error ? "Your answer could not be saved. Check your connection and try again." : null };
+        }
+        // Lets a new device know before the profile syncs there. Not waited on, so accepting works offline.
+        saveToAccount().catch(() => undefined);
+        return { error: null };
+      },
+      canEnterApp,
       finishOnboarding: () => {
         persist(ONBOARDING_KEY, "complete");
         setShowFirstSessionPrompt(true);
@@ -63,7 +115,7 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
         setShowFirstSessionPrompt(false);
       },
     }),
-    [complete, showFirstSessionPrompt],
+    [complete, terms, userId, canEnterApp, showFirstSessionPrompt],
   );
 
   return <OnboardingContext.Provider value={value}>{children}</OnboardingContext.Provider>;

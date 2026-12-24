@@ -27,10 +27,9 @@ SplashScreen.preventAutoHideAsync().catch(() => {
 
 function AppGate() {
   const { colors, resolvedTheme } = useTheme();
-  const { complete } = useOnboarding();
-  const { session, loading: authLoading } = useAuth();
+  const { complete, terms, canEnterApp } = useOnboarding();
+  const { loading: authLoading } = useAuth();
 
-  const canEnterApp = Boolean(session) && complete === true;
   const [fontsLoaded, fontError] = useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold });
   // A font failure falls back to the system font rather than blocking the app.
   const ready = (fontsLoaded || fontError !== null) && complete !== null && !authLoading;
@@ -40,8 +39,9 @@ function AppGate() {
   }, [fontError]);
 
   useEffect(() => {
-    if (ready) SplashScreen.hideAsync().catch(() => undefined);
-  }, [ready]);
+    // Reading the local profile takes milliseconds; hiding sooner would flash onboarding at someone who has accepted.
+    if (ready && terms !== "loading") SplashScreen.hideAsync().catch(() => undefined);
+  }, [ready, terms]);
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
@@ -60,11 +60,17 @@ function AppGate() {
               name="event"
               options={{ animation: "fade_from_bottom" }}
             />
+            <Stack.Screen name="delete-account" />
           </Stack.Protected>
 
           <Stack.Protected guard={!canEnterApp}>
             <Stack.Screen name="onboarding" />
           </Stack.Protected>
+
+          {/* Readable before sign-in too. Last, because a failed guard falls back to the first screen available. */}
+          <Stack.Screen name="legal/terms" />
+          <Stack.Screen name="legal/privacy" />
+          <Stack.Screen name="legal/credits" />
         </Stack>
       )}
     </View>

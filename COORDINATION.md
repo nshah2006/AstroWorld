@@ -43,6 +43,7 @@ Shared files nobody owns outright (coordinate before editing): `mobile/src/app/_
 | 7 | social | New `usePost`, `useReplies`, `usePostActions`, `useFollow`, `useBlock`, `useReport`, `useCreateReply`, `REPLY_MAX_LENGTH`; `buildEventPost`, `EVENT_POST_ID` removed; `Reply` adds `pending`, drops `likes` and `depth` | proposed, approved by merging C3 |
 | 2 | main | `useAuth()` adds `googleAvailable`, `signInWithGoogle()`; `signUpWithPassword` returns `needsConfirmation` | approved |
 | 1 | main | Add `useAuth()` (`session`, `user`, `loading`, `signUpWithPassword`, `signInWithPassword`, `signOut`) | approved |
+| 8 | account | `useAuth()`: `signUpWithPassword` takes `termsAcceptedAt`, new `deleteAccount()`; `useOnboarding()` adds `terms`, `acceptTerms()`, `canEnterApp` | proposed, approved by merging Q1 |
 | 5 | market | New type `Coordinates`; `ListingFilters` adds `sellerId`, `near`; `Listing` adds `photos`, `memberSince`; new `getListingConditions`, `NEAREST_LIMIT`; `getListings` removed (use `useListings`) | proposed, approved by merging M1 |
 | 9 | selling | New `usePublishListing`, `useSavedListing`, `parsePrice`, `listingPhotoUrl`, `newServerId`, `useConversations`, `useConversation`, `useThread`, `useMessageUpdates`, `useStartConversation`, types `ListingDraft`, `ListingDraftPhoto`, `PublishStep`, `Message`; `Conversation` drops `item`, `unread`, adds `listing`, `selling`; `getConversations`, `getPinnedListingImage` removed; `/messages?thread=` takes a conversation id | proposed, approved by merging M2 |
 

@@ -1,12 +1,14 @@
 import * as Location from "expo-location";
-import { Apple, Check, ChevronRight, LocateFixed, Mail, MapPin, Plus, Search, Telescope } from "lucide-react-native";
+import { Apple, Check, ChevronRight, LocateFixed, Mail, MapPin, Plus, ScrollText, Search, Telescope } from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import Animated, { FadeIn } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { getEquipmentCatalog } from "@/data";
+import { TermsCheckbox } from "@/features/legal/TermsCheckbox";
 import { useAuth } from "@/state/auth";
+import { useOnboarding } from "@/state/onboarding";
 import { alpha, font, type Palette, useStyles, useTheme } from "@/theme";
 import { AppText, Gradient, Icon, Tap } from "@/ui/primitives";
 import { TextField } from "@/ui/shared";
@@ -131,6 +133,7 @@ function AuthScreen({ onContinue }: { onContinue: () => void }) {
   const [emailMode, setEmailMode] = useState<EmailMode>("signUp");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [agreed, setAgreed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmationSentTo, setConfirmationSentTo] = useState<string | null>(null);
@@ -157,7 +160,8 @@ function AuthScreen({ onContinue }: { onContinue: () => void }) {
       await run(() => signInWithPassword(trimmed, password));
       return;
     }
-    const result = await run(() => signUpWithPassword(trimmed, password));
+    if (!agreed) return setError("To create an account, tick the box to accept the terms and privacy policy.");
+    const result = await run(() => signUpWithPassword(trimmed, password, new Date().toISOString()));
     if (!result.error && "needsConfirmation" in result && result.needsConfirmation) setConfirmationSentTo(trimmed);
   };
 
@@ -250,6 +254,7 @@ function AuthScreen({ onContinue }: { onContinue: () => void }) {
               editable={!busy}
               onSubmitEditing={submitEmail}
             />
+            {emailMode === "signUp" && <TermsCheckbox checked={agreed} onChange={setAgreed} disabled={busy} />}
             <Tap style={[s.wideButton, s.primaryFill, busy && s.busy]} disabled={busy} onPress={submitEmail}>
               {busy ? (
                 <ActivityIndicator color={colors.background} />
@@ -279,7 +284,65 @@ function AuthScreen({ onContinue }: { onContinue: () => void }) {
           </AppText>
         )}
       </View>
-      <AppText style={s.authTerms}>By continuing, you agree to keep AstroWorld welcoming and constructive.</AppText>
+    </StepFrame>
+  );
+}
+
+/** For anyone signed in without a recorded acceptance: Google sign-ins, and accounts older than the terms. */
+function TermsStep() {
+  const s = useStyles(createStyles);
+  const { colors } = useTheme();
+  const { signOut } = useAuth();
+  const { acceptTerms, resetOnboarding } = useOnboarding();
+  const [agreed, setAgreed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const run = async (action: () => Promise<{ error: string | null }>) => {
+    setBusy(true);
+    setError(null);
+    const result = await action().catch(() => ({ error: "Something went wrong. Try again." }));
+    setBusy(false);
+    if (result.error) setError(result.error);
+    return result;
+  };
+
+  return (
+    <StepFrame>
+      <View style={s.authOrbit}>
+        <View style={s.orbitRing} />
+        <View style={s.orbitDot} />
+        <Icon icon={ScrollText} size={32} color={colors.primary} />
+      </View>
+      <AppText style={s.sectionLabel}>BEFORE YOU START</AppText>
+      <AppText style={s.stepTitle}>Terms and privacy</AppText>
+      <AppText style={s.stepCopy}>Please read and accept these to use AstroWorld with your account.</AppText>
+      <View style={s.authActions}>
+        <TermsCheckbox checked={agreed} onChange={setAgreed} disabled={busy} />
+        <Tap
+          style={[s.wideButton, s.primaryFill, (busy || !agreed) && s.busy]}
+          disabled={busy || !agreed}
+          accessibilityState={{ disabled: busy || !agreed }}
+          onPress={() => run(acceptTerms)}
+        >
+          <AppText style={[s.wideLabel, { color: colors.background }]}>Accept and continue</AppText>
+        </Tap>
+        <Tap
+          style={s.modeSwitch}
+          disabled={busy}
+          onPress={async () => {
+            const { error: signOutError } = await run(signOut);
+            if (!signOutError) await resetOnboarding().catch(() => console.warn("Could not reset onboarding"));
+          }}
+        >
+          <AppText style={s.modeSwitchLabel}>Not now, sign out</AppText>
+        </Tap>
+        {error && (
+          <AppText style={s.authError} accessibilityRole="alert">
+            {error}
+          </AppText>
+        )}
+      </View>
     </StepFrame>
   );
 }
@@ -438,6 +501,19 @@ function EquipmentScreen({ onComplete }: { onComplete: () => void }) {
 
 export function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
   const [step, setStep] = useState<SetupStep>("value");
+  const { session } = useAuth();
+  const { terms } = useOnboarding();
+
+  // Stands in front of every step, so no route through setup avoids it.
+  if (session && terms !== "accepted") {
+    return (
+      <View style={{ flex: 1 }}>
+        <SkyBackground glows={ONBOARDING_GLOWS} />
+        {terms === "needed" && <TermsStep />}
+      </View>
+    );
+  }
+
   return (
     <View style={{ flex: 1 }}>
       <SkyBackground glows={ONBOARDING_GLOWS} />
@@ -561,7 +637,6 @@ const createStyles = (c: Palette) =>
     modeSwitch: { minHeight: 44, alignItems: "center", justifyContent: "center" },
     modeSwitchLabel: { ...font(10, 600), color: c.secondary },
     authError: { ...font(10, 500, { leading: 1.5 }), color: c.secondary, textAlign: "center" },
-    authTerms: { ...font(8, 400, { leading: 1.55 }), maxWidth: 270, marginTop: 20, color: c.textMuted, textAlign: "center" },
     permissionArt: { width: 130, height: 130 },
     permissionRing: { position: "absolute", borderWidth: 1, borderColor: alpha(c.primary, 0.24), borderRadius: 999 },
     permissionRingInner: { top: 36, left: 36, right: 36, bottom: 36, backgroundColor: alpha(c.primary, 0.08) },
