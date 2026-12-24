@@ -1,13 +1,10 @@
 import Slider from "@react-native-community/slider";
-import * as ImagePicker from "expo-image-picker";
-import { useRouter } from "expo-router";
+import { useIsFocused, useRouter } from "expo-router";
 import {
   Bookmark,
-  Check,
   ChevronLeft,
   ChevronRight,
   Filter,
-  ImagePlus,
   MapPin,
   MessageCircle,
   Plus,
@@ -21,6 +18,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ShellScreen } from "@/shell/ShellScreen";
 import { useHideTabBar } from "@/shell/tabBarVisibility";
+import { useAuth } from "@/state/auth";
 import { useConnectivity } from "@/state/connectivity";
 import {
   type Coordinates,
@@ -31,6 +29,8 @@ import {
   NEAREST_LIMIT,
   type PagedResult,
   useListings,
+  useSavedListing,
+  useStartConversation,
 } from "@/data";
 import { alpha, font, type Palette, useStyles, useTheme } from "@/theme";
 import { ListStateBoundary } from "@/ui/ListStateBoundary";
@@ -38,15 +38,14 @@ import { Photo } from "@/ui/Photo";
 import { AppText, Gradient, Icon, Tap } from "@/ui/primitives";
 import {
   InitialsAvatar,
-  QueuedSyncLabel,
   SectionLabel,
   SelectField,
   Sheet,
   SubHeader,
-  SuccessOrbit,
-  TextField,
 } from "@/ui/shared";
-import { locate, type LocateFailure } from "./location";
+import { formatPrice } from "./formatPrice";
+import { locate, LOCATION_MESSAGES, type LocateFailure } from "./location";
+import { SellItem } from "./SellItem";
 
 const CATEGORIES = getListingCategories();
 const ALL = "All";
@@ -55,19 +54,8 @@ const NO_PRICE_LIMIT = 2500;
 const SORTS: NonNullable<ListingFilters["sort"]>[] = ["Newest", "Price: low", "Nearest"];
 const NO_FILTERS: ListingFilters = { sort: "Newest" };
 
-const LOCATION_MESSAGES: Record<LocateFailure, string> = {
-  denied: "Distance needs your location. Choose it again to allow access.",
-  blocked: "Location is off for AstroWorld. Turn it on in Settings to use distance.",
-  unavailable: "Couldn’t find your location. Check that location services are on, then try again.",
-};
-
 type MarketView = "browse" | "detail" | "seller" | "sell";
 type LocationState = "idle" | "locating" | LocateFailure;
-
-function formatPrice(value: number) {
-  const cents = Number.isInteger(value) ? 0 : 2;
-  return `$${value.toLocaleString("en-US", { minimumFractionDigits: cents, maximumFractionDigits: cents })}`;
-}
 
 function formatCount({ items, hasMore }: PagedResult<Listing>) {
   return `${items.length}${hasMore ? "+" : ""} ${items.length === 1 && !hasMore ? "listing" : "listings"}`;
@@ -113,7 +101,7 @@ function ListingCard({ listing, onOpen }: { listing: Listing; onOpen: () => void
           <AppText style={s.cardTitle} numberOfLines={2}>
             {listing.title}
           </AppText>
-          {(listing.distance || listing.location) && (
+          {Boolean(listing.distance || listing.location) && (
             <View style={s.cardDistance}>
               <Icon icon={MapPin} size={10} color={colors.textMuted} />
               <AppText style={s.tiny} numberOfLines={1}>
@@ -313,9 +301,22 @@ function ListingDetail({ listing, onBack, onSeller }: { listing: Listing; onBack
   const { colors, resolvedTheme } = useTheme();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const [saved, setSaved] = useState(false);
+  const { isOnline } = useConnectivity();
+  const own = useAuth().user?.id === listing.sellerId;
+  const { saved, busy, failed: saveFailed, toggle } = useSavedListing(listing.id);
+  const conversation = useStartConversation();
+  const messageDisabled = !isOnline || conversation.isPending;
+  const saveDisabled = !isOnline || busy || saved === undefined;
+  const notice = !isOnline
+    ? "You’re offline. Messaging and saving need a connection."
+    : conversation.isError
+      ? "Couldn’t open the conversation. The item may be sold, or your connection dropped. Try again."
+      : saveFailed
+        ? "Couldn’t update your saved listings. Try again."
+        : null;
   const red = resolvedTheme === "red";
-  useHideTabBar();
+  // This stays mounted behind Messages, which needs the tab bar back.
+  useHideTabBar(useIsFocused());
 
   return (
     <View style={[s.fill, { backgroundColor: colors.background }]}>
@@ -363,22 +364,44 @@ function ListingDetail({ listing, onBack, onSeller }: { listing: Listing; onBack
       </ScrollView>
 
       <View style={[s.detailBar, { paddingBottom: Math.max(15, insets.bottom) }]}>
-        <Tap style={s.messageSeller} onPress={() => router.navigate({ pathname: "/messages", params: { thread: listing.id } })}>
-          <Icon icon={MessageCircle} size={16} color={colors.background} />
-          <AppText style={s.messageSellerLabel}>Message seller</AppText>
-        </Tap>
-        <Tap
-          style={[s.saveListing, saved && { backgroundColor: colors.secondary }]}
-          accessibilityLabel={saved ? "Unsave listing" : "Save listing"}
-          onPress={() => setSaved((current) => !current)}
-        >
-          <Icon
-            icon={Bookmark}
-            size={18}
-            color={saved ? colors.background : colors.secondary}
-            fill={saved ? colors.background : "none"}
-          />
-        </Tap>
+        {!own && notice && (
+          <AppText style={s.detailNotice} accessibilityRole="alert">
+            {notice}
+          </AppText>
+        )}
+        {own ? (
+          <AppText style={s.ownListing}>This is your listing.</AppText>
+        ) : (
+          <View style={s.detailActions}>
+            <Tap
+              style={[s.messageSeller, messageDisabled && s.disabled]}
+              disabled={messageDisabled}
+              accessibilityState={{ disabled: messageDisabled, busy: conversation.isPending }}
+              onPress={() =>
+                conversation.mutate(listing, {
+                  onSuccess: (thread) => router.navigate({ pathname: "/messages", params: { thread } }),
+                })
+              }
+            >
+              <Icon icon={MessageCircle} size={16} color={colors.background} />
+              <AppText style={s.messageSellerLabel}>{conversation.isPending ? "Opening…" : "Message seller"}</AppText>
+            </Tap>
+            <Tap
+              style={[s.saveListing, saved && { backgroundColor: colors.secondary }, saveDisabled && s.disabled]}
+              disabled={saveDisabled}
+              accessibilityLabel={saved ? "Unsave listing" : "Save listing"}
+              accessibilityState={{ disabled: saveDisabled, busy }}
+              onPress={toggle}
+            >
+              <Icon
+                icon={Bookmark}
+                size={18}
+                color={saved ? colors.background : colors.secondary}
+                fill={saved ? colors.background : "none"}
+              />
+            </Tap>
+          </View>
+        )}
       </View>
     </View>
   );
@@ -436,117 +459,6 @@ function SellerProfile({
           </View>
         </ListStateBoundary>
         <LoadMore list={active} />
-      </View>
-    </ShellScreen>
-  );
-}
-
-function SellItem({ onBack }: { onBack: () => void }) {
-  const s = useStyles(createStyles);
-  const { colors } = useTheme();
-  const { isOnline, queueItem } = useConnectivity();
-  const [published, setPublished] = useState(false);
-  const [photoName, setPhotoName] = useState("");
-  const [title, setTitle] = useState("");
-  const [category, setCategory] = useState("");
-  const [condition, setCondition] = useState("Excellent");
-  const [price, setPrice] = useState("");
-  const canPublish = title.trim().length > 0 && price.trim().length > 0;
-
-  const pickPhotos = async () => {
-    try {
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ["images"],
-        allowsMultipleSelection: true,
-        selectionLimit: 8,
-      });
-      if (!result.canceled) {
-        const count = result.assets.length;
-        setPhotoName(count === 1 ? (result.assets[0].fileName ?? "1 photo") : `${count} photos`);
-      }
-    } catch (error) {
-      console.warn("Photo picker failed", error);
-    }
-  };
-
-  if (published) {
-    return (
-      <ShellScreen title="Marketplace" scroll={false}>
-        <View style={s.success}>
-          <SuccessOrbit />
-          <SectionLabel>LISTING PUBLISHED</SectionLabel>
-          <AppText style={s.successTitle}>Your item is live.</AppText>
-          <AppText style={s.successCopy}>Nearby astronomers can now discover and message you about it.</AppText>
-          <View style={s.successSync}>
-            <QueuedSyncLabel />
-          </View>
-          <Tap style={[s.primaryButton, { marginTop: 22 }]} onPress={onBack}>
-            <AppText style={s.primaryButtonLabel}>Back to Market</AppText>
-          </Tap>
-        </View>
-      </ShellScreen>
-    );
-  }
-
-  return (
-    <ShellScreen title="Marketplace" contentStyle={{ paddingTop: 10, paddingBottom: 122 }}>
-      <SubHeader eyebrow="NEW LISTING" title="Sell an item" onBack={onBack} />
-      <View style={s.form}>
-        <Tap style={s.photoUpload} accessibilityLabel="Add photos" onPress={pickPhotos}>
-          <Icon icon={photoName ? Check : ImagePlus} size={photoName ? 22 : 23} color={colors.primary} />
-          <AppText style={s.photoUploadTitle}>{photoName || "Add photos"}</AppText>
-          <AppText style={s.small}>Up to 8 clear photos</AppText>
-        </Tap>
-        <TextField label="Title" placeholder="What are you selling?" value={title} onChangeText={setTitle} />
-        <View style={s.twoColumn}>
-          <SelectField label="Category" value={category} options={CATEGORIES} onChange={setCategory} />
-          <SelectField label="Condition" value={condition} options={["Like new", "Excellent", "Good", "Fair"]} onChange={setCondition} />
-        </View>
-        <View style={s.specsBox}>
-          <View style={s.specsBoxHeading}>
-            <SectionLabel>SPECIFICATIONS</SectionLabel>
-            <Tap style={s.addSpec}>
-              <Icon icon={Plus} size={13} color={colors.primary} />
-              <AppText style={s.addSpecLabel}>Add spec</AppText>
-            </Tap>
-          </View>
-          <View style={s.twoColumn}>
-            <TextField placeholder="Aperture" style={s.flex} />
-            <TextField placeholder="203mm" style={s.flex} />
-          </View>
-        </View>
-        <TextField label="Description" multiline numberOfLines={5} placeholder="Condition, included accessories, and observing history…" />
-        <View style={s.twoColumn}>
-          <View style={s.priceField}>
-            <AppText style={s.fieldLabel}>Price</AppText>
-            <View style={s.priceInput}>
-              <AppText style={s.priceSymbol}>$</AppText>
-              <TextInput
-                value={price}
-                onChangeText={setPrice}
-                keyboardType="number-pad"
-                placeholder="0"
-                placeholderTextColor={colors.textMuted}
-                accessibilityLabel="Price"
-                style={s.priceInputText}
-              />
-            </View>
-          </View>
-          <TextField label="Location" defaultValue="Irving, TX" />
-        </View>
-        <Tap
-          style={[s.wideButton, !canPublish && s.wideButtonDisabled]}
-          disabled={!canPublish}
-          accessibilityState={{ disabled: !canPublish }}
-          accessibilityHint={canPublish ? undefined : "Add a title and price to publish"}
-          onPress={() => {
-            if (!isOnline) queueItem();
-            setPublished(true);
-          }}
-        >
-          <AppText style={s.wideButtonLabel}>Publish listing</AppText>
-          <Icon icon={ChevronRight} size={17} color={colors.background} />
-        </Tap>
       </View>
     </ShellScreen>
   );
@@ -853,7 +765,6 @@ const createStyles = (c: Palette) =>
       borderRadius: 999,
       backgroundColor: c.primary,
     },
-    wideButtonDisabled: { opacity: 0.5 },
     wideButtonLabel: { ...font(11, 650), color: c.background },
     detailImage: { height: 330, overflow: "hidden" },
     overlayButton: {
@@ -908,7 +819,6 @@ const createStyles = (c: Palette) =>
       left: 0,
       right: 0,
       bottom: 0,
-      flexDirection: "row",
       gap: 8,
       paddingTop: 10,
       paddingHorizontal: 15,
@@ -916,6 +826,10 @@ const createStyles = (c: Palette) =>
       borderTopColor: c.line,
       backgroundColor: alpha(c.surface, 0.95),
     },
+    detailActions: { flexDirection: "row", gap: 8 },
+    detailNotice: { ...font(9, 400, { leading: 1.5 }), color: c.secondary, textAlign: "center" },
+    ownListing: { ...font(10), paddingVertical: 14, color: c.textMuted, textAlign: "center" },
+    disabled: { opacity: 0.5 },
     messageSeller: {
       flex: 1,
       minHeight: 47,
@@ -954,40 +868,4 @@ const createStyles = (c: Palette) =>
     activeListingImage: { width: 56, height: 56, borderRadius: 11 },
     activeListingTitle: { ...font(9, 700) },
     activeListingPrice: { ...font(9), marginTop: 5, color: c.primary },
-    form: { gap: 13 },
-    photoUpload: {
-      minHeight: 115,
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 5,
-      borderWidth: 1,
-      borderStyle: "dashed",
-      borderColor: alpha(c.primary, 0.4),
-      borderRadius: 17,
-      backgroundColor: alpha(c.primary, 0.05),
-    },
-    photoUploadTitle: { ...font(10, 700) },
-    specsBox: { padding: 12, borderWidth: 1, borderColor: c.line, borderRadius: 15, backgroundColor: alpha(c.surface, 0.68) },
-    specsBoxHeading: { marginBottom: 4, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-    addSpec: { minHeight: 32, flexDirection: "row", alignItems: "center", gap: 4 },
-    addSpecLabel: { ...font(8), color: c.primary },
-    priceField: { flex: 1, gap: 6 },
-    fieldLabel: { ...font(8), color: c.textMuted },
-    priceInput: {
-      minHeight: 44,
-      flexDirection: "row",
-      alignItems: "center",
-      borderWidth: 1,
-      borderColor: c.line,
-      borderRadius: 12,
-      backgroundColor: alpha(c.background, 0.2),
-    },
-    priceSymbol: { ...font(9), paddingLeft: 10, color: c.textMuted },
-    priceInputText: { ...font(9), flex: 1, minHeight: 44, paddingHorizontal: 6, color: c.textPrimary },
-    success: { flex: 1, alignItems: "center", justifyContent: "center", paddingTop: 30, paddingHorizontal: 30, paddingBottom: 118 },
-    successTitle: { ...font(24, 650), marginTop: 10 },
-    successCopy: { ...font(10, 400, { leading: 1.6 }), maxWidth: 270, marginTop: 10, color: c.textMuted, textAlign: "center" },
-    successSync: { marginTop: 12 },
-    primaryButton: { minHeight: 44, justifyContent: "center", paddingHorizontal: 19, borderRadius: 999, backgroundColor: c.primary },
-    primaryButtonLabel: { ...font(12, 650), color: c.background },
   });

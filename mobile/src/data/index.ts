@@ -8,6 +8,7 @@ export * from "./community";
 export * from "./home";
 export * from "./log";
 export * from "./market";
+export * from "./messages";
 export * from "./sites";
 export * from "./sky";
 export type * from "./types";

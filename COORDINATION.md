@@ -43,6 +43,7 @@ Shared files nobody owns outright (coordinate before editing): `mobile/src/app/_
 | 2 | main | `useAuth()` adds `googleAvailable`, `signInWithGoogle()`; `signUpWithPassword` returns `needsConfirmation` | approved |
 | 1 | main | Add `useAuth()` (`session`, `user`, `loading`, `signUpWithPassword`, `signInWithPassword`, `signOut`) | approved |
 | 5 | market | New type `Coordinates`; `ListingFilters` adds `sellerId`, `near`; `Listing` adds `photos`, `memberSince`; new `getListingConditions`, `NEAREST_LIMIT`; `getListings` removed (use `useListings`) | proposed, approved by merging M1 |
+| 9 | selling | New `usePublishListing`, `useSavedListing`, `parsePrice`, `listingPhotoUrl`, `newServerId`, `useConversations`, `useConversation`, `useThread`, `useMessageUpdates`, `useStartConversation`, types `ListingDraft`, `ListingDraftPhoto`, `PublishStep`, `Message`; `Conversation` drops `item`, `unread`, adds `listing`, `selling`; `getConversations`, `getPinnedListingImage` removed; `/messages?thread=` takes a conversation id | proposed, approved by merging M2 |
 
 ## Handoffs / notes
 

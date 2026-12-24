@@ -1,6 +1,7 @@
 // Self-check for marketQuery. Run: node src/data/marketQuery.check.ts
 // @ts-expect-error The app's tsconfig doesn't load Node types.
 import assert from "node:assert/strict";
+import { createClient } from "@supabase/supabase-js";
 
 import {
   boundingBox,
@@ -10,6 +11,8 @@ import {
   loadListingPage,
   milesBetween,
   normalizeFilters,
+  parsePrice,
+  publishListing,
   searchPattern,
   toListing,
   // @ts-expect-error Node needs the .ts extension, and the app's tsconfig doesn't allow it.
@@ -99,5 +102,73 @@ const nearest = await readAll(spread, { near: dallas, sort: "Nearest" });
 assert.equal(nearest.requests, 1);
 assert.deepEqual(nearest.pages.map((page) => page.length), [20, 11]);
 assert.deepEqual([nearest.pages[0][0], nearest.pages[1].at(-1)], ["0029", "0099"]);
+
+// Prices
+assert.deepEqual(["425", " 1,200.50 ", "0.29", "12,50", "1.234", "", "-5", "99999999999"].map(parsePrice), [
+  42500, 120050, 29, null, null, null, null, null,
+]);
+
+// Publishing: the real Supabase client over a stand-in server. Fail each request in turn, before and after the server
+// has acted on it, then try again. The listing must end up live once with every photo, and never be public without them.
+const draft = {
+  id: "l1",
+  title: " XT8 ",
+  description: "",
+  category: "Telescopes",
+  condition: "Like new",
+  priceCents: 42500,
+  location: "Plano, TX",
+  coordinates: null,
+  photos: [1, 3].map((number) => ({ id: `p${number}`, number, base64: "/9j/" })),
+};
+for (let failAt = 0; failAt < 5; failAt++) {
+  for (const reachedServer of [false, true]) {
+    const files = new Map<string, number>();
+    const photoRows = new Map<string, Record<string, unknown>>();
+    let saved: Record<string, unknown> | undefined;
+    let request = 0;
+    const act = (url: URL, method: string, body: unknown): Response => {
+      const json = (value: unknown) => new Response(JSON.stringify(value));
+      if (url.pathname.startsWith("/storage/")) {
+        const path = url.pathname.split("/object/")[1];
+        if (files.has(path)) {
+          return new Response(JSON.stringify({ statusCode: "409", error: "Duplicate", message: "exists" }), { status: 400 });
+        }
+        files.set(path, (body as ArrayBuffer).byteLength);
+        return json({ Key: path, Id: "x" });
+      }
+      const rows = JSON.parse(String(body));
+      if (url.pathname.endsWith("/listing_photos")) {
+        for (const photo of rows) if (!photoRows.has(photo.id)) photoRows.set(photo.id, photo);
+      } else {
+        assert.equal(method === "PATCH", rows.status === "active");
+        saved = { ...saved, ...rows };
+      }
+      assert.ok(saved?.status !== "active" || photoRows.size === 2, "public before its photos");
+      return method === "PATCH" ? json([{ id: "l1" }]) : new Response(null, { status: 201 });
+    };
+    const client = createClient("http://check.test", "key", {
+      auth: { persistSession: false },
+      global: {
+        fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+          const fails = request++ === failAt;
+          if (fails && !reachedServer) throw new TypeError("Network request failed");
+          const response = act(new URL(String(input)), init?.method ?? "GET", init?.body);
+          if (fails) throw new TypeError("Network request failed");
+          return response;
+        },
+      },
+    });
+    const uploaded = new Set<string>();
+    await assert.rejects(publishListing(client, "u1", draft, uploaded, () => {}));
+    await publishListing(client, "u1", draft, uploaded, () => {});
+    assert.deepEqual([...files], [["listing-photos/u1/l1/1.jpg", 3], ["listing-photos/u1/l1/3.jpg", 3]]);
+    assert.deepEqual(
+      [...photoRows.values()].map(({ storage_path, position }) => [storage_path, position]),
+      [["listing-photos/u1/l1/1.jpg", 0], ["listing-photos/u1/l1/3.jpg", 1]],
+    );
+    assert.deepEqual([saved?.status, saved?.title, saved?.condition], ["active", "XT8", "like_new"]);
+  }
+}
 
 process.stdout.write("marketQuery: all checks passed\n");
