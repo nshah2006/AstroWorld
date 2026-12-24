@@ -41,10 +41,12 @@ export const SkyDrawing = memo(function SkyDrawing({
   const offsetY = (height - chart.height * unit) / 2;
 
   // Hit areas overlap where objects crowd together, so the closest object to the finger wins.
+  // Each magnitude counts as a point of distance: M31 opens, not the faint companions drawn on top of it.
   const selectNearest = (pageX: number, pageY: number, fallback: SkyObject) => {
     const x = (pageX - translateX.get() - width / 2) / scale.get() + width / 2;
     const y = (pageY - translateY.get() - height / 2) / scale.get() + height / 2;
-    const distance = (object: SkyObject) => Math.hypot(offsetX + object.x * unit - x, offsetY + object.y * unit - y);
+    const distance = (object: SkyObject) =>
+      Math.hypot(offsetX + object.x * unit - x, offsetY + object.y * unit - y) * scale.get() + object.magnitude;
     onSelect(objects.reduce((best, object) => (distance(object) < distance(best) ? object : best), fallback).id);
   };
 

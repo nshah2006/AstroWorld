@@ -38,6 +38,7 @@ Shared files nobody owns outright (coordinate before editing): `mobile/src/app/_
 
 | # | Proposed by | Change | Status |
 |---|---|---|---|
+| 4 | sky | `getSkyObjects(place, date)` and `getSkyChart(place, date)` take a place and time; new `usePlace`, `getRiseSet`, types `Place`, `SkyPlace`, `RiseSet`; `SkyObject` has numeric `magnitude` and `altitude`, adds `azimuth`, `labelled` and kind `moon`, drops `rise` and `set`; `Star` is an object; `SkyChart` adds `horizon`, `sunAltitude` | proposed, approved by merging K1 |
 | 3 | main | `@/data`: string ids; one file per domain; list hooks return `ListResult` / `PagedResult` (`useFeed`, `useListings`); `Post`, `Reply` add `authorId`; `Post` adds `liked`; `Listing` adds `sellerId`, `location`, `description`; photos and `distance` can be null. Old `get*` accessors stay until their owner swaps them | approved |
 | 2 | main | `useAuth()` adds `googleAvailable`, `signInWithGoogle()`; `signUpWithPassword` returns `needsConfirmation` | approved |
 | 1 | main | Add `useAuth()` (`session`, `user`, `loading`, `signUpWithPassword`, `signInWithPassword`, `signOut`) | approved |

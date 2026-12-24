@@ -39,7 +39,7 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "AstroWorld uses your location to show the sky above you, even without a connection.",
+          "locationWhenInUsePermission": "AstroWorld uses your location to show the sky above you and gear for sale nearby.",
           "locationAlwaysPermission": false,
           "locationAlwaysAndWhenInUsePermission": false
         }

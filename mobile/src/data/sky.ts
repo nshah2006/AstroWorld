@@ -10,7 +10,7 @@ export { type SkyPlace, usePlace } from "@/sky/usePlace";
 
 const MAP_WIDTH = 390;
 const MAP_HEIGHT = 844;
-const HORIZON = { x: 195, y: 350, radius: 176 };
+const HORIZON = { x: 195, y: 368, radius: 176 };
 
 const BODIES = [Body.Moon, Body.Mercury, Body.Venus, Body.Mars, Body.Jupiter, Body.Saturn, Body.Uranus, Body.Neptune];
 const MESSIER_LABEL_MAGNITUDE = 5;
