@@ -42,6 +42,7 @@ Shared files nobody owns outright (coordinate before editing): `mobile/src/app/_
 | 3 | main | `@/data`: string ids; one file per domain; list hooks return `ListResult` / `PagedResult` (`useFeed`, `useListings`); `Post`, `Reply` add `authorId`; `Post` adds `liked`; `Listing` adds `sellerId`, `location`, `description`; photos and `distance` can be null. Old `get*` accessors stay until their owner swaps them | approved |
 | 2 | main | `useAuth()` adds `googleAvailable`, `signInWithGoogle()`; `signUpWithPassword` returns `needsConfirmation` | approved |
 | 1 | main | Add `useAuth()` (`session`, `user`, `loading`, `signUpWithPassword`, `signInWithPassword`, `signOut`) | approved |
+| 8 | account | `useAuth()`: `signUpWithPassword` takes `termsAcceptedAt`, new `deleteAccount()`; `useOnboarding()` adds `terms`, `acceptTerms()`, `canEnterApp` | proposed, approved by merging Q1 |
 | 5 | market | New type `Coordinates`; `ListingFilters` adds `sellerId`, `near`; `Listing` adds `photos`, `memberSince`; new `getListingConditions`, `NEAREST_LIMIT`; `getListings` removed (use `useListings`) | proposed, approved by merging M1 |
 
 ## Handoffs / notes
