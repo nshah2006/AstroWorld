@@ -12,8 +12,13 @@ export type PagedResult<T> = ListResult<T> & { hasMore: boolean; loadingMore: bo
 
 export type FeedSegment = "Region" | "Following" | "Saved";
 
+export type Coordinates = { latitude: number; longitude: number };
+
 /** Every field is optional; an omitted one doesn't filter. */
 export type ListingFilters = {
+  sellerId?: string;
+  /** Device position. Without it, maxDistanceMiles and the Nearest sort do nothing and `distance` is null. */
+  near?: Coordinates;
   category?: string;
   query?: string;
   maxPrice?: number;
@@ -83,8 +88,12 @@ export type Listing = {
   description: string;
   /** Cover photo; null when there is none. */
   image: string | null;
+  /** Every photo in order, cover first. */
+  photos: string[];
   seller: string;
   initials: string;
+  /** "December 2026"; null when the seller's profile isn't readable. */
+  memberSince: string | null;
 };
 
 /** Server-only (Supabase): messaging. */

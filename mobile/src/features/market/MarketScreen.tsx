@@ -12,18 +12,26 @@ import {
   MessageCircle,
   Plus,
   Search,
-  Star,
   Telescope,
   X,
 } from "lucide-react-native";
-import { useMemo, useState } from "react";
-import { ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { useEffect, useState } from "react";
+import { Linking, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ShellScreen } from "@/shell/ShellScreen";
 import { useHideTabBar } from "@/shell/tabBarVisibility";
 import { useConnectivity } from "@/state/connectivity";
-import { getListingCategories, getListings, type Listing } from "@/data";
+import {
+  type Coordinates,
+  getListingCategories,
+  getListingConditions,
+  type Listing,
+  type ListingFilters,
+  NEAREST_LIMIT,
+  type PagedResult,
+  useListings,
+} from "@/data";
 import { alpha, font, type Palette, useStyles, useTheme } from "@/theme";
 import { ListStateBoundary } from "@/ui/ListStateBoundary";
 import { Photo } from "@/ui/Photo";
@@ -38,14 +46,56 @@ import {
   SuccessOrbit,
   TextField,
 } from "@/ui/shared";
+import { locate, type LocateFailure } from "./location";
 
-const LISTINGS = getListings();
 const CATEGORIES = getListingCategories();
+const ALL = "All";
+const ANY = "Any";
+const NO_PRICE_LIMIT = 2500;
+const SORTS: NonNullable<ListingFilters["sort"]>[] = ["Newest", "Price: low", "Nearest"];
+const NO_FILTERS: ListingFilters = { sort: "Newest" };
+
+const LOCATION_MESSAGES: Record<LocateFailure, string> = {
+  denied: "Distance needs your location. Choose it again to allow access.",
+  blocked: "Location is off for AstroWorld. Turn it on in Settings to use distance.",
+  unavailable: "Couldn’t find your location. Check that location services are on, then try again.",
+};
 
 type MarketView = "browse" | "detail" | "seller" | "sell";
+type LocationState = "idle" | "locating" | LocateFailure;
 
 function formatPrice(value: number) {
-  return `$${value.toLocaleString("en-US")}`;
+  const cents = Number.isInteger(value) ? 0 : 2;
+  return `$${value.toLocaleString("en-US", { minimumFractionDigits: cents, maximumFractionDigits: cents })}`;
+}
+
+function formatCount({ items, hasMore }: PagedResult<Listing>) {
+  return `${items.length}${hasMore ? "+" : ""} ${items.length === 1 && !hasMore ? "listing" : "listings"}`;
+}
+
+function NoPhoto() {
+  const s = useStyles(createStyles);
+  const { colors } = useTheme();
+  return (
+    <View style={s.noPhoto}>
+      <Icon icon={Telescope} size={26} color={colors.textMuted} />
+      <AppText style={s.small}>No photos</AppText>
+    </View>
+  );
+}
+
+function LoadMore({ list }: { list: PagedResult<Listing> }) {
+  const s = useStyles(createStyles);
+  const { isOnline } = useConnectivity();
+  if (!list.hasMore) return null;
+  const disabled = list.loadingMore || !isOnline;
+  return (
+    <Tap style={s.loadMore} disabled={disabled} accessibilityState={{ disabled, busy: list.loadingMore }} onPress={list.loadMore}>
+      <AppText style={s.loadMoreLabel}>
+        {!isOnline ? "Reconnect to load more" : list.loadingMore ? "Loading…" : "Load more"}
+      </AppText>
+    </Tap>
+  );
 }
 
 function ListingCard({ listing, onOpen }: { listing: Listing; onOpen: () => void }) {
@@ -55,7 +105,7 @@ function ListingCard({ listing, onOpen }: { listing: Listing; onOpen: () => void
     <Tap style={s.cardTap} accessibilityLabel={`${listing.title}, ${formatPrice(listing.price)}`} onPress={onOpen}>
       <Gradient colors={colors.surfaceGradient} angle={145} style={s.card}>
         <View style={s.cardPhoto}>
-          <Photo uri={listing.image} label={listing.title} style={StyleSheet.absoluteFill} />
+          {listing.image ? <Photo uri={listing.image} label={listing.title} style={StyleSheet.absoluteFill} /> : <NoPhoto />}
           <AppText style={s.condition}>{listing.condition}</AppText>
         </View>
         <View style={s.cardBody}>
@@ -63,29 +113,34 @@ function ListingCard({ listing, onOpen }: { listing: Listing; onOpen: () => void
           <AppText style={s.cardTitle} numberOfLines={2}>
             {listing.title}
           </AppText>
-          <View style={s.cardDistance}>
-            <Icon icon={MapPin} size={10} color={colors.textMuted} />
-            <AppText style={s.tiny}>{listing.distance} away</AppText>
-          </View>
+          {(listing.distance || listing.location) && (
+            <View style={s.cardDistance}>
+              <Icon icon={MapPin} size={10} color={colors.textMuted} />
+              <AppText style={s.tiny} numberOfLines={1}>
+                {listing.distance ? `${listing.distance} away` : listing.location}
+              </AppText>
+            </View>
+          )}
         </View>
       </Gradient>
     </Tap>
   );
 }
 
-function ChipRow({ options, value, onChange, wrap = false }: { options: string[]; value?: string; onChange?: (value: string) => void; wrap?: boolean }) {
+function ChipRow({ options, value, onChange }: { options: string[]; value: string; onChange: (value: string) => void }) {
   const s = useStyles(createStyles);
   const { colors } = useTheme();
   return (
-    <View style={[s.chipRow, wrap && s.chipRowWrap]}>
+    <View style={s.chipRow}>
       {options.map((option) => {
         const active = option === value;
         return (
           <Tap
             key={option}
+            hitSlop={4}
             style={[s.filterChip, active && s.chipActive]}
             accessibilityState={{ selected: active }}
-            onPress={() => onChange?.(option)}
+            onPress={() => onChange(option)}
           >
             <AppText style={[s.chipLabel, active && { color: colors.background }]}>{option}</AppText>
           </Tap>
@@ -95,13 +150,27 @@ function ChipRow({ options, value, onChange, wrap = false }: { options: string[]
   );
 }
 
-function FilterSheet({ visible, onClose, onApply }: { visible: boolean; onClose: () => void; onApply: () => void }) {
+/** Filters apply as they change, so the button can say how many listings match. */
+function FilterSheet({
+  visible,
+  filters,
+  location,
+  resultLabel,
+  onChange,
+  onClear,
+  onClose,
+}: {
+  visible: boolean;
+  filters: ListingFilters;
+  location: LocationState;
+  resultLabel: string;
+  onChange: (patch: ListingFilters) => void;
+  onClear: () => void;
+  onClose: () => void;
+}) {
   const s = useStyles(createStyles);
   const { colors } = useTheme();
-  const [price, setPrice] = useState(1200);
-  const [condition, setCondition] = useState("Any");
-  const [distance, setDistance] = useState("50 mi");
-  const [sort, setSort] = useState("Recommended");
+  const price = filters.maxPrice ?? NO_PRICE_LIMIT;
 
   return (
     <Sheet visible={visible} onClose={onClose}>
@@ -118,20 +187,24 @@ function FilterSheet({ visible, onClose, onApply }: { visible: boolean; onClose:
 
         <View style={s.filterGroup}>
           <AppText style={s.filterLabel}>Category</AppText>
-          <ChipRow options={CATEGORIES} wrap />
+          <ChipRow
+            options={[ALL, ...CATEGORIES]}
+            value={filters.category ?? ALL}
+            onChange={(value) => onChange({ category: value === ALL ? undefined : value })}
+          />
         </View>
 
         <View style={s.filterGroup}>
           <View style={s.labelRow}>
             <AppText style={s.filterLabel}>Maximum price</AppText>
-            <AppText style={s.priceValue}>{formatPrice(price)}</AppText>
+            <AppText style={s.priceValue}>{filters.maxPrice === undefined ? "Any price" : formatPrice(price)}</AppText>
           </View>
           <Slider
             minimumValue={50}
-            maximumValue={2500}
+            maximumValue={NO_PRICE_LIMIT}
             step={50}
             value={price}
-            onValueChange={setPrice}
+            onValueChange={(value) => onChange({ maxPrice: value < NO_PRICE_LIMIT ? value : undefined })}
             minimumTrackTintColor={colors.primary}
             maximumTrackTintColor={alpha(colors.textMuted, 0.3)}
             thumbTintColor={colors.primary}
@@ -145,25 +218,93 @@ function FilterSheet({ visible, onClose, onApply }: { visible: boolean; onClose:
 
         <View style={s.filterGroup}>
           <AppText style={s.filterLabel}>Condition</AppText>
-          <ChipRow options={["Any", "Like new", "Excellent", "Good"]} value={condition} onChange={setCondition} />
+          <ChipRow
+            options={[ANY, ...getListingConditions()]}
+            value={filters.condition ?? ANY}
+            onChange={(value) => onChange({ condition: value === ANY ? undefined : value })}
+          />
         </View>
 
-        <View style={s.twoColumn}>
-          <SelectField label="Distance" value={distance} options={["10 mi", "25 mi", "50 mi", "100 mi"]} onChange={setDistance} />
-          <SelectField label="Sort" value={sort} options={["Recommended", "Nearest", "Price: low", "Newest"]} onChange={setSort} />
+        <View style={[s.twoColumn, s.filterGroup]}>
+          <SelectField
+            label="Distance"
+            value={filters.maxDistanceMiles === undefined ? ANY : `${filters.maxDistanceMiles} mi`}
+            options={[ANY, "10 mi", "25 mi", "50 mi", "100 mi"]}
+            onChange={(value) => onChange({ maxDistanceMiles: value === ANY ? undefined : parseInt(value, 10) })}
+          />
+          <SelectField
+            label="Sort"
+            value={filters.sort ?? "Newest"}
+            options={SORTS}
+            onChange={(value) => onChange({ sort: SORTS.find((sort) => sort === value) })}
+          />
         </View>
+        {filters.sort === "Nearest" && <AppText style={s.filterNote}>Nearest sorts the {NEAREST_LIMIT} newest matches.</AppText>}
+        {location === "locating" && <AppText style={s.filterNote}>Finding your location…</AppText>}
+        {location !== "idle" && location !== "locating" && (
+          <View accessibilityRole="alert">
+            <AppText style={s.filterNote}>{LOCATION_MESSAGES[location]}</AppText>
+            {location === "blocked" && (
+              <Tap style={s.textButton} onPress={() => void Linking.openSettings()}>
+                <AppText style={s.textButtonLabel}>Open Settings</AppText>
+              </Tap>
+            )}
+          </View>
+        )}
 
-        <Tap
-          style={s.wideButton}
-          onPress={() => {
-            onApply();
-            onClose();
-          }}
-        >
-          <AppText style={s.wideButtonLabel}>Show 24 listings</AppText>
+        <Tap style={s.wideButton} onPress={onClose}>
+          <AppText style={s.wideButtonLabel}>{resultLabel}</AppText>
+        </Tap>
+        <Tap style={s.textButton} onPress={onClear}>
+          <AppText style={s.textButtonLabel}>Clear filters</AppText>
         </Tap>
       </ScrollView>
     </Sheet>
+  );
+}
+
+function PhotoCarousel({ listing }: { listing: Listing }) {
+  const s = useStyles(createStyles);
+  const { colors, resolvedTheme } = useTheme();
+  const { width } = useWindowDimensions();
+  const [current, setCurrent] = useState(0);
+  const red = resolvedTheme === "red";
+  const { photos, title } = listing;
+  if (!photos.length) return <NoPhoto />;
+
+  return (
+    <>
+      <ScrollView
+        horizontal
+        pagingEnabled
+        showsHorizontalScrollIndicator={false}
+        scrollEventThrottle={16}
+        onScroll={(event) => setCurrent(Math.round(event.nativeEvent.contentOffset.x / width))}
+      >
+        {photos.map((uri, index) => (
+          <Photo
+            key={uri}
+            uri={uri}
+            label={photos.length > 1 ? `${title}, photo ${index + 1} of ${photos.length}` : title}
+            style={{ width, height: "100%" }}
+          />
+        ))}
+      </ScrollView>
+      {photos.length > 1 && (
+        <View style={s.carouselDots} pointerEvents="none">
+          {photos.map((uri, index) => (
+            <View
+              key={uri}
+              style={[
+                s.carouselDot,
+                { backgroundColor: red ? colors.textMuted : alpha(colors.white, 0.45) },
+                index === current && [s.carouselDotActive, { backgroundColor: red ? colors.primary : colors.white }],
+              ]}
+            />
+          ))}
+        </View>
+      )}
+    </>
   );
 }
 
@@ -173,23 +314,14 @@ function ListingDetail({ listing, onBack, onSeller }: { listing: Listing; onBack
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const [saved, setSaved] = useState(false);
-  const [image, setImage] = useState(0);
-  const carousel = [listing.image, LISTINGS[4].image, LISTINGS[1].image];
   const red = resolvedTheme === "red";
   useHideTabBar();
-
-  const specs: [string, string][] = [
-    ["Optical design", "Newtonian reflector"],
-    ["Aperture", "203mm · 8″"],
-    ["Focal length", "1200mm · f/5.9"],
-    ["Included", "Finder + 2 eyepieces"],
-  ];
 
   return (
     <View style={[s.fill, { backgroundColor: colors.background }]}>
       <ScrollView contentContainerStyle={{ paddingBottom: 86 + insets.bottom }} showsVerticalScrollIndicator={false}>
         <View style={s.detailImage}>
-          <Photo uri={carousel[image]} label={`${listing.title} view ${image + 1}`} style={StyleSheet.absoluteFill} />
+          <PhotoCarousel listing={listing} />
           <Tap
             style={[s.overlayButton, { top: Math.max(24, insets.top) }, red && s.overlayButtonRed]}
             accessibilityLabel="Back to listings"
@@ -197,21 +329,6 @@ function ListingDetail({ listing, onBack, onSeller }: { listing: Listing; onBack
           >
             <Icon icon={ChevronLeft} size={19} color={red ? colors.textPrimary : colors.white} />
           </Tap>
-          <View style={s.carouselDots}>
-            {carousel.map((uri, index) => (
-              <Tap
-                key={uri}
-                hitSlop={10}
-                accessibilityLabel={`View image ${index + 1}`}
-                style={[
-                  s.carouselDot,
-                  { backgroundColor: red ? colors.textMuted : "rgba(255, 255, 255, 0.45)" },
-                  image === index && [s.carouselDotActive, { backgroundColor: red ? colors.primary : colors.white }],
-                ]}
-                onPress={() => setImage(index)}
-              />
-            ))}
-          </View>
         </View>
 
         <View style={s.detailContent}>
@@ -222,27 +339,14 @@ function ListingDetail({ listing, onBack, onSeller }: { listing: Listing; onBack
           <AppText style={s.detailTitle}>{listing.title}</AppText>
           <View style={s.detailLocation}>
             <Icon icon={MapPin} size={12} color={colors.textMuted} />
-            <AppText style={s.detailLocationText}>{listing.distance} away · Local pickup in Plano, TX</AppText>
-          </View>
-
-          <View style={s.section}>
-            <SectionLabel>SPECIFICATIONS</SectionLabel>
-            <View style={s.specs}>
-              {specs.map(([label, value], index) => (
-                <View key={label} style={[s.specRow, index < specs.length - 1 && s.divider]}>
-                  <AppText style={s.specLabel}>{label}</AppText>
-                  <AppText style={s.specValue}>{value}</AppText>
-                </View>
-              ))}
-            </View>
+            <AppText style={s.detailLocationText}>
+              {[listing.distance && `${listing.distance} away`, listing.location].filter(Boolean).join(" · ") || "Location not given"}
+            </AppText>
           </View>
 
           <View style={s.section}>
             <SectionLabel>ABOUT THIS ITEM</SectionLabel>
-            <AppText style={s.description}>
-              Carefully stored and collimated before every session. The mirrors are clean, movement is smooth, and the base
-              has only light cosmetic wear. A dependable visual setup for planets and brighter deep-sky objects.
-            </AppText>
+            <AppText style={s.description}>{listing.description || "The seller hasn’t added a description."}</AppText>
           </View>
 
           <Tap onPress={onSeller} accessibilityLabel={`Seller ${listing.seller}`}>
@@ -250,10 +354,7 @@ function ListingDetail({ listing, onBack, onSeller }: { listing: Listing; onBack
               <InitialsAvatar initials={listing.initials} />
               <View style={s.flex}>
                 <AppText style={s.sellerName}>{listing.seller}</AppText>
-                <View style={s.sellerMeta}>
-                  <Icon icon={Star} size={10} color={colors.secondary} fill={colors.secondary} />
-                  <AppText style={s.tiny}>4.9 transaction rating · 38 sessions</AppText>
-                </View>
+                {listing.memberSince && <AppText style={s.sellerMeta}>Member since {listing.memberSince}</AppText>}
               </View>
               <Icon icon={ChevronRight} size={18} color={colors.textMuted} />
             </Gradient>
@@ -283,14 +384,20 @@ function ListingDetail({ listing, onBack, onSeller }: { listing: Listing; onBack
   );
 }
 
-function SellerProfile({ listing, onBack, onOpenListing }: { listing: Listing; onBack: () => void; onOpenListing: () => void }) {
+function SellerProfile({
+  listing,
+  near,
+  onBack,
+  onOpenListing,
+}: {
+  listing: Listing;
+  near?: Coordinates;
+  onBack: () => void;
+  onOpenListing: (listing: Listing) => void;
+}) {
   const s = useStyles(createStyles);
   const { colors } = useTheme();
-  const history: [string, string][] = [
-    ["Orion winter survey", "8 objects · Jan 18"],
-    ["Jupiter transit watch", "3 objects · Jan 7"],
-    ["Cedar Hill dark-sky night", "12 objects · Dec 22"],
-  ];
+  const active = useListings({ sellerId: listing.sellerId, near });
 
   return (
     <ShellScreen title="Marketplace" contentStyle={{ paddingTop: 10, paddingBottom: 122 }}>
@@ -298,49 +405,37 @@ function SellerProfile({ listing, onBack, onOpenListing }: { listing: Listing; o
       <Gradient colors={colors.surfaceGradient} angle={145} style={s.sellerHero}>
         <InitialsAvatar initials={listing.initials} size={68} fontSize={16} />
         <AppText style={s.sellerHeroName}>{listing.seller}</AppText>
-        <AppText style={s.tinyCenter}>Plano, Texas · Member since 2022</AppText>
-        <View style={s.sellerStats}>
-          {[
-            ["4.9", "Rating"],
-            ["27", "Completed sales"],
-            ["3", "Active listings"],
-          ].map(([value, label]) => (
-            <View key={label} style={s.sellerStat}>
-              <AppText style={s.sellerStatValue}>{value}</AppText>
-              <AppText style={s.tiny}>{label}</AppText>
-            </View>
-          ))}
-        </View>
+        {listing.memberSince && <AppText style={s.tinyCenter}>Member since {listing.memberSince}</AppText>}
       </Gradient>
 
       <View style={s.sellerSection}>
         <View style={s.sellerSectionHeading}>
           <SectionLabel>ACTIVE LISTINGS</SectionLabel>
-          <AppText style={s.small}>3 items</AppText>
+          {active.status === "ready" && <AppText style={s.small}>{formatCount(active)}</AppText>}
         </View>
-        <Tap onPress={onOpenListing} accessibilityLabel={listing.title}>
-          <Gradient colors={colors.surfaceGradient} angle={145} style={s.activeListing}>
-            <Photo uri={listing.image} label="" style={s.activeListingImage} />
-            <View style={s.flex}>
-              <AppText style={s.activeListingTitle}>{listing.title}</AppText>
-              <AppText style={s.activeListingPrice}>${listing.price}</AppText>
-            </View>
-            <Icon icon={ChevronRight} size={17} color={colors.textMuted} />
-          </Gradient>
-        </Tap>
-      </View>
-
-      <View style={[s.sellerSection, s.history]}>
-        <SectionLabel>ASTRONOMY SESSION HISTORY</SectionLabel>
-        {history.map(([title, meta], index) => (
-          <View key={title} style={[s.historyRow, index < history.length - 1 && s.divider]}>
-            <Icon icon={Telescope} size={15} color={colors.primary} />
-            <View style={s.historyText}>
-              <AppText style={s.historyTitle}>{title}</AppText>
-              <AppText style={s.tiny}>{meta}</AppText>
-            </View>
+        <ListStateBoundary
+          count={active.items.length}
+          status={active.status}
+          onRetry={active.retry}
+          emptyTitle="No active listings"
+          emptyMessage="This seller has nothing for sale right now."
+        >
+          <View style={s.activeListings}>
+            {active.items.map((item) => (
+              <Tap key={item.id} onPress={() => onOpenListing(item)} accessibilityLabel={`${item.title}, ${formatPrice(item.price)}`}>
+                <Gradient colors={colors.surfaceGradient} angle={145} style={s.activeListing}>
+                  <Photo uri={item.image} label="" style={s.activeListingImage} />
+                  <View style={s.flex}>
+                    <AppText style={s.activeListingTitle}>{item.title}</AppText>
+                    <AppText style={s.activeListingPrice}>{formatPrice(item.price)}</AppText>
+                  </View>
+                  <Icon icon={ChevronRight} size={17} color={colors.textMuted} />
+                </Gradient>
+              </Tap>
+            ))}
           </View>
-        ))}
+        </ListStateBoundary>
+        <LoadMore list={active} />
       </View>
     </ShellScreen>
   );
@@ -461,29 +556,72 @@ export function MarketScreen() {
   const s = useStyles(createStyles);
   const { colors } = useTheme();
   const [view, setView] = useState<MarketView>("browse");
-  const [category, setCategory] = useState("Telescopes");
+  const [filters, setFilters] = useState(NO_FILTERS);
   const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState(LISTINGS[0]);
+  const [near, setNear] = useState<Coordinates>();
+  const [location, setLocation] = useState<LocationState>("idle");
+  const [selected, setSelected] = useState<Listing | null>(null);
   const [filterOpen, setFilterOpen] = useState(false);
-  const [filtersApplied, setFiltersApplied] = useState(false);
 
-  const visibleListings = useMemo(
-    () =>
-      LISTINGS.filter(
-        (listing) => listing.category === category && listing.title.toLowerCase().includes(query.toLowerCase()),
-      ),
-    [category, query],
-  );
+  // Typing and dragging the price slider change on every step, so the request waits for them to settle.
+  const { maxPrice } = filters;
+  const [settled, setSettled] = useState<ListingFilters>({ query, maxPrice });
+  useEffect(() => {
+    const timeout = setTimeout(() => setSettled({ query, maxPrice }), 300);
+    return () => clearTimeout(timeout);
+  }, [query, maxPrice]);
 
-  if (view === "detail") {
+  const listings = useListings({ ...filters, ...settled, near });
+
+  const changeFilters = async (patch: ListingFilters) => {
+    setFilters((current) => ({ ...current, ...patch }));
+    if (patch.maxDistanceMiles === undefined && patch.sort !== "Nearest") return;
+    setLocation("locating");
+    const result = await locate();
+    if (typeof result !== "string") {
+      setNear(result);
+      setLocation("idle");
+      return;
+    }
+    setLocation(result);
+    setFilters((current) => ({
+      ...current,
+      maxDistanceMiles: undefined,
+      sort: current.sort === "Nearest" ? "Newest" : current.sort,
+    }));
+  };
+
+  const clearFilters = () => {
+    setFilters(NO_FILTERS);
+    setLocation("idle");
+  };
+
+  const openListing = (listing: Listing) => {
+    setSelected(listing);
+    setView("detail");
+  };
+
+  if (view === "detail" && selected) {
     return <ListingDetail listing={selected} onBack={() => setView("browse")} onSeller={() => setView("seller")} />;
   }
-  if (view === "seller") {
-    return <SellerProfile listing={selected} onBack={() => setView("detail")} onOpenListing={() => setView("detail")} />;
+  if (view === "seller" && selected) {
+    return <SellerProfile listing={selected} near={near} onBack={() => setView("detail")} onOpenListing={openListing} />;
   }
   if (view === "sell") {
     return <SellItem onBack={() => setView("browse")} />;
   }
+
+  const { category, condition, maxDistanceMiles, sort } = filters;
+  const refined = Boolean(condition || maxPrice !== undefined || maxDistanceMiles !== undefined || sort !== "Newest");
+  const narrowed = refined || Boolean(category || query.trim());
+  const heading =
+    near && maxDistanceMiles !== undefined
+      ? `WITHIN ${maxDistanceMiles} MI OF YOU`
+      : near && sort === "Nearest"
+        ? "NEAREST TO YOU"
+        : sort === "Price: low"
+          ? "LOWEST PRICE FIRST"
+          : "NEWEST LISTINGS";
 
   return (
     <ShellScreen title="Marketplace" contentStyle={{ paddingTop: 10, paddingBottom: 122 }}>
@@ -496,27 +634,31 @@ export function MarketScreen() {
             placeholder="Search astronomy gear"
             placeholderTextColor={colors.textMuted}
             returnKeyType="search"
+            autoCorrect={false}
+            maxLength={80}
+            accessibilityLabel="Search astronomy gear"
             style={s.searchInput}
           />
         </View>
         <Tap
-          style={[s.filterButton, filtersApplied && s.chipActive]}
-          accessibilityLabel="Open filters"
+          style={[s.filterButton, refined && s.chipActive]}
+          accessibilityLabel={refined ? "Open filters, some applied" : "Open filters"}
           onPress={() => setFilterOpen(true)}
         >
-          <Icon icon={Filter} size={18} color={filtersApplied ? colors.background : colors.textMuted} />
+          <Icon icon={Filter} size={18} color={refined ? colors.background : colors.textMuted} />
         </Tap>
       </View>
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.categories} contentContainerStyle={s.categoriesContent}>
-        {CATEGORIES.map((item) => {
-          const active = category === item;
+        {[ALL, ...CATEGORIES].map((item) => {
+          const active = (category ?? ALL) === item;
           return (
             <Tap
               key={item}
+              hitSlop={{ top: 7, bottom: 7 }}
               style={[s.category, active && s.chipActive]}
               accessibilityState={{ selected: active }}
-              onPress={() => setCategory(item)}
+              onPress={() => changeFilters({ category: item === ALL ? undefined : item })}
             >
               <AppText style={[s.chipLabel, active && { color: colors.background }]}>{item}</AppText>
             </Tap>
@@ -526,8 +668,8 @@ export function MarketScreen() {
 
       <View style={s.marketHeading}>
         <View style={s.marketHeadingText}>
-          <SectionLabel>NEAR IRVING</SectionLabel>
-          <AppText style={s.small}>{visibleListings.length} listings</AppText>
+          <SectionLabel>{heading}</SectionLabel>
+          {listings.status === "ready" && <AppText style={s.small}>{formatCount(listings)}</AppText>}
         </View>
         <Tap style={s.sellButton} onPress={() => setView("sell")}>
           <Icon icon={Plus} size={14} color={colors.secondary} />
@@ -536,26 +678,45 @@ export function MarketScreen() {
       </View>
 
       <ListStateBoundary
-        count={visibleListings.length}
+        count={listings.items.length}
+        status={listings.status}
+        onRetry={listings.retry}
         skeletons={4}
-        emptyTitle="No matching gear nearby"
-        emptyMessage="Try another category, a wider distance, or a different search."
+        emptyTitle={narrowed ? "No matching gear" : "No gear listed yet"}
+        emptyMessage={
+          narrowed
+            ? "Try another category, a wider distance, or a different search."
+            : "Telescopes, mounts, and eyepieces show up here when someone lists them."
+        }
       >
         <View style={s.grid}>
-          {visibleListings.map((listing) => (
-            <ListingCard
-              key={listing.id}
-              listing={listing}
-              onOpen={() => {
-                setSelected(listing);
-                setView("detail");
-              }}
-            />
+          {listings.items.map((listing) => (
+            <ListingCard key={listing.id} listing={listing} onOpen={() => openListing(listing)} />
           ))}
         </View>
       </ListStateBoundary>
+      <LoadMore list={listings} />
+      {narrowed && listings.status === "ready" && !listings.items.length && (
+        <Tap
+          style={s.textButton}
+          onPress={() => {
+            setQuery("");
+            clearFilters();
+          }}
+        >
+          <AppText style={s.textButtonLabel}>Clear search and filters</AppText>
+        </Tap>
+      )}
 
-      <FilterSheet visible={filterOpen} onClose={() => setFilterOpen(false)} onApply={() => setFiltersApplied(true)} />
+      <FilterSheet
+        visible={filterOpen}
+        filters={filters}
+        location={location}
+        resultLabel={listings.status === "ready" && location !== "locating" ? `Show ${formatCount(listings)}` : "Show listings"}
+        onChange={changeFilters}
+        onClear={clearFilters}
+        onClose={() => setFilterOpen(false)}
+      />
     </ShellScreen>
   );
 }
@@ -567,7 +728,6 @@ const createStyles = (c: Palette) =>
     tiny: { ...font(7), color: c.textMuted },
     tinyCenter: { ...font(8), marginTop: 5, color: c.textMuted, textAlign: "center" },
     small: { ...font(8), color: c.textMuted },
-    divider: { borderBottomWidth: 1, borderBottomColor: c.line },
     searchRow: { flexDirection: "row", gap: 8 },
     search: {
       flex: 1,
@@ -593,8 +753,9 @@ const createStyles = (c: Palette) =>
       backgroundColor: alpha(c.surface, 0.78),
     },
     chipActive: { borderColor: c.primary, backgroundColor: c.primary },
-    categories: { marginTop: 10, marginHorizontal: -20 },
-    categoriesContent: { gap: 6, paddingHorizontal: 20 },
+    categories: { marginTop: 3, marginHorizontal: -20 },
+    // Vertical padding keeps the 44pt hit area inside the scroll view, which clips touches.
+    categoriesContent: { gap: 6, paddingHorizontal: 20, paddingVertical: 7 },
     category: {
       minHeight: 30,
       justifyContent: "center",
@@ -605,7 +766,7 @@ const createStyles = (c: Palette) =>
       backgroundColor: alpha(c.surface, 0.65),
     },
     chipLabel: { ...font(8), color: c.textMuted },
-    marketHeading: { marginTop: 20, marginBottom: 11, flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between" },
+    marketHeading: { marginTop: 13, marginBottom: 11, flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between" },
     marketHeadingText: { gap: 4 },
     sellButton: {
       minHeight: 32,
@@ -619,6 +780,20 @@ const createStyles = (c: Palette) =>
       backgroundColor: alpha(c.secondary, 0.06),
     },
     sellButtonLabel: { ...font(8, 600), color: c.secondary },
+    noPhoto: { flex: 1, alignItems: "center", justifyContent: "center", gap: 6 },
+    loadMore: {
+      minHeight: 44,
+      marginTop: 14,
+      alignItems: "center",
+      justifyContent: "center",
+      borderWidth: 1,
+      borderColor: c.line,
+      borderRadius: 999,
+    },
+    loadMoreLabel: { ...font(9, 650), color: c.primary },
+    textButton: { minHeight: 44, alignItems: "center", justifyContent: "center" },
+    textButtonLabel: { ...font(9, 650), color: c.primary },
+    filterNote: { ...font(8, 400, { leading: 1.5 }), marginTop: 10, color: c.textMuted },
     grid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
     cardTap: { width: "48.5%" },
     card: { overflow: "hidden", borderWidth: 1, borderColor: c.line, borderRadius: 18 },
@@ -654,10 +829,9 @@ const createStyles = (c: Palette) =>
     },
     filterGroup: { marginTop: 18 },
     filterLabel: { ...font(10, 600), marginBottom: 9 },
-    chipRow: { flexDirection: "row", gap: 6 },
-    chipRowWrap: { flexWrap: "wrap" },
+    chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
     filterChip: {
-      minHeight: 29,
+      minHeight: 36,
       justifyContent: "center",
       paddingHorizontal: 9,
       borderWidth: 1,
@@ -715,10 +889,6 @@ const createStyles = (c: Palette) =>
     detailLocation: { marginTop: 9, flexDirection: "row", alignItems: "center", gap: 5 },
     detailLocationText: { ...font(9), color: c.textMuted },
     section: { marginTop: 24 },
-    specs: { marginTop: 10, overflow: "hidden", borderWidth: 1, borderColor: c.line, borderRadius: 16 },
-    specRow: { minHeight: 39, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, paddingHorizontal: 11 },
-    specLabel: { ...font(8), color: c.textMuted },
-    specValue: { ...font(9, 600), textAlign: "right" },
     description: { ...font(10, 400, { leading: 1.65 }), marginTop: 10, color: c.textMuted },
     sellerCard: {
       minHeight: 70,
@@ -732,7 +902,7 @@ const createStyles = (c: Palette) =>
       borderRadius: 18,
     },
     sellerName: { ...font(11, 700) },
-    sellerMeta: { marginTop: 5, flexDirection: "row", alignItems: "center", gap: 4 },
+    sellerMeta: { ...font(7), marginTop: 5, color: c.textMuted },
     detailBar: {
       position: "absolute",
       left: 0,
@@ -768,11 +938,9 @@ const createStyles = (c: Palette) =>
     },
     sellerHero: { alignItems: "center", padding: 20, borderWidth: 1, borderColor: c.line, borderRadius: 20 },
     sellerHeroName: { ...font(20, 650), marginTop: 10 },
-    sellerStats: { alignSelf: "stretch", marginTop: 17, flexDirection: "row", paddingTop: 14, borderTopWidth: 1, borderTopColor: c.line },
-    sellerStat: { flex: 1, alignItems: "center", gap: 4 },
-    sellerStatValue: { ...font(16, 700), color: c.primary },
     sellerSection: { marginTop: 16 },
     sellerSectionHeading: { marginBottom: 9, flexDirection: "row", justifyContent: "space-between" },
+    activeListings: { gap: 9 },
     activeListing: {
       minHeight: 72,
       flexDirection: "row",
@@ -786,10 +954,6 @@ const createStyles = (c: Palette) =>
     activeListingImage: { width: 56, height: 56, borderRadius: 11 },
     activeListingTitle: { ...font(9, 700) },
     activeListingPrice: { ...font(9), marginTop: 5, color: c.primary },
-    history: { padding: 15, borderWidth: 1, borderColor: c.line, borderRadius: 18, backgroundColor: alpha(c.surface, 0.72) },
-    historyRow: { minHeight: 52, flexDirection: "row", alignItems: "center", gap: 9 },
-    historyText: { gap: 3 },
-    historyTitle: { ...font(9, 700) },
     form: { gap: 13 },
     photoUpload: {
       minHeight: 115,
