@@ -149,27 +149,35 @@ export type Condition = { kind: ConditionKind; label: string; value: string };
 
 export type UserStat = { value: string; label: string };
 
-/** Computed-local: celestial positions. Coordinates are in the starmap's MAP_WIDTH×MAP_HEIGHT space. */
+/** Computed-local: one object at one place and time. x and y are in the SkyChart's width×height space. */
 export type SkyObject = {
+  /** Catalog id: "M42", or lowercase for solar system bodies ("jupiter"). */
   id: string;
   name: string;
   shortName: string;
   type: string;
-  magnitude: string;
-  rise: string;
-  set: string;
-  altitude: string;
+  magnitude: number;
+  /** Degrees above the horizon (negative: below it), with refraction. */
+  altitude: number;
+  /** Degrees clockwise from north. */
+  azimuth: number;
   x: number;
   y: number;
-  kind: "planet" | "deepSky";
+  kind: "planet" | "moon" | "deepSky";
+  /** Notable enough to name on the map. */
+  labelled: boolean;
 };
 
-/** [x, y, radius, opacity] */
-export type Star = readonly [number, number, number, number];
+export type Star = { name: string; x: number; y: number; radius: number; opacity: number; labelled: boolean };
 
+/** Everything here is above the horizon. */
 export type SkyChart = {
   width: number;
   height: number;
+  /** The horizon circle; its centre is the zenith. */
+  horizon: { x: number; y: number; radius: number };
+  /** Degrees; tells day, twilight and night apart. */
+  sunAltitude: number;
   stars: readonly Star[];
   /** SVG polyline point strings. */
   constellationPaths: readonly string[];

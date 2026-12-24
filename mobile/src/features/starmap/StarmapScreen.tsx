@@ -1,37 +1,65 @@
 import Slider from "@react-native-community/slider";
+import { useFocusEffect } from "expo-router";
 import { CalendarDays, Camera, Check, Download, Eye, Layers, LocateFixed, MapPin, Plus, Search, Sparkles, X } from "lucide-react-native";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useCallback, useDeferredValue, useMemo, useState } from "react";
 import { StyleSheet, TextInput, useWindowDimensions, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import Svg, { Circle, Defs, Ellipse, G, Path, Polyline, RadialGradient, Rect, Stop, Text as SvgText } from "react-native-svg";
+import Svg, { Circle, Defs, RadialGradient, Stop } from "react-native-svg";
 
 import { ShellHeader } from "@/shell/ShellHeader";
-import { getSkyChart, getSkyObjects, type SkyObject } from "@/data";
+import { getRiseSet, getSkyChart, getSkyObjects, type RiseSet, type SkyObject, usePlace } from "@/data";
 import { alpha, font, type Palette, useStyles, useTheme } from "@/theme";
 import { AppText, Gradient, Icon, Tap } from "@/ui/primitives";
 import { SectionLabel, Sheet } from "@/ui/shared";
 import { Toggle } from "@/ui/Toggle";
 import { PlannerSheet } from "./PlannerSheet";
-
-const { width: MAP_WIDTH, height: MAP_HEIGHT, stars: STARS, constellationPaths: CONSTELLATION_PATHS } = getSkyChart();
-const SKY_OBJECTS = getSkyObjects();
+import { SkyDrawing } from "./SkyDrawing";
 
 type LayerKey = "constellations" | "grid" | "planets" | "deepSky";
 
 const LAYER_LABELS: [LayerKey, string][] = [
   ["constellations", "Constellation lines"],
   ["grid", "Coordinate grid"],
-  ["planets", "Planets"],
+  ["planets", "Planets and Moon"],
   ["deepSky", "Deep sky"],
 ];
 
 const MIN_SCALE = 0.75;
 const MAX_SCALE = 2.8;
-const OBJECT_HIT_SIZE = 44;
-/** Each scrubber step from the "now" midpoint moves the sky 4.8 minutes (12 hours over 0–100). */
-const MINUTES_PER_STEP = 4.8;
+const DAY_MINUTES = 24 * 60;
+const SCRUB_STEP_MINUTES = 5;
+const MAX_SEARCH_RESULTS = 4;
+
+const CLOCK = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" });
+const DAY = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
+
+const signed = (value: number, digits: number) => `${value < 0 ? "−" : ""}${Math.abs(value).toFixed(digits)}`;
+
+/** Sun altitudes: −0.8° is sunset (upper limb, refracted altitude), −18° the end of astronomical twilight. */
+function skyPhase(sunAltitude: number) {
+  return sunAltitude > -0.8 ? "DAYLIGHT" : sunAltitude > -18 ? "TWILIGHT" : "NIGHT";
+}
+
+function riseSetLabels(times: RiseSet | null): [string, string] {
+  if (!times) return ["Unknown", "Unknown"];
+  if (times.pattern === "alwaysUp") return ["Always up", "Never sets"];
+  if (times.pattern === "neverRises") return ["Never rises", "Always down"];
+  return [times.rise ? CLOCK.format(times.rise) : "Not today", times.set ? CLOCK.format(times.set) : "Not today"];
+}
+
+/** Matches "m42", "M 42", "orion nebula", "jupiter". An exact id comes first. */
+function searchSky(objects: readonly SkyObject[], query: string) {
+  const normalize = (text: string) => text.toLowerCase().replace(/\s/g, "");
+  const wanted = normalize(query);
+  if (!wanted) return [];
+  const isExact = (object: SkyObject) => normalize(object.id) === wanted;
+  return objects
+    .filter((object) => normalize(object.id).startsWith(wanted) || normalize(object.name).includes(wanted))
+    .sort((a, b) => Number(isExact(b)) - Number(isExact(a)))
+    .slice(0, MAX_SEARCH_RESULTS);
+}
 
 function clampScale(value: number) {
   "worklet";
@@ -47,23 +75,25 @@ function MapButton({ label, active = false, onPress, children }: { label: string
   );
 }
 
-function ObjectSheet({ object, onClose }: { object: SkyObject | null; onClose: () => void }) {
+function ObjectSheet({ object, riseSet, onClose }: { object: SkyObject | null; riseSet: RiseSet | null; onClose: () => void }) {
   const s = useStyles(createStyles);
   const { colors } = useTheme();
   const [added, setAdded] = useState(false);
   if (!object) return null;
+  const showId = object.kind === "deepSky" && object.name !== object.id;
+  const [rises, sets] = riseSetLabels(riseSet);
   const metrics: [string, string][] = [
-    ["Magnitude", object.magnitude],
-    ["Altitude", object.altitude],
-    ["Rises", object.rise],
-    ["Sets", object.set],
+    ["Magnitude", signed(object.magnitude, 1)],
+    ["Altitude", `${signed(object.altitude, 0)}°`],
+    ["Rises", rises],
+    ["Sets", sets],
   ];
 
   return (
     <Sheet visible onClose={onClose}>
       <View style={s.sheetHeading}>
         <View style={s.flex}>
-          <SectionLabel>{object.type.toUpperCase()}</SectionLabel>
+          <SectionLabel>{`${showId ? `${object.id} · ` : ""}${object.type.toUpperCase()}`}</SectionLabel>
           <AppText style={s.sheetTitle}>{object.name}</AppText>
         </View>
         <Tap style={s.sheetClose} accessibilityLabel="Close" onPress={onClose}>
@@ -101,18 +131,37 @@ export function StarmapScreen() {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  const [time, setTime] = useState(50);
-  const [selectedObject, setSelectedObject] = useState<SkyObject | null>(null);
+  const { place, status, refresh, request } = usePlace();
+  const [now, setNow] = useState(() => Date.now());
+  const [offsetMinutes, setOffsetMinutes] = useState(0);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
   const [plannerOpen, setPlannerOpen] = useState(false);
   const [arMode, setArMode] = useState(false);
   const [layersOpen, setLayersOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [layers, setLayers] = useState<Record<LayerKey, boolean>>({ constellations: true, grid: false, planets: true, deepSky: true });
 
-  // Map the Figma 390×844 sky onto the screen, filling it (like SVG "xMidYMid slice").
-  const unit = Math.max(width / MAP_WIDTH, height / MAP_HEIGHT);
-  const offsetX = (width - MAP_WIDTH * unit) / 2;
-  const offsetY = (height - MAP_HEIGHT * unit) / 2;
+  useFocusEffect(
+    useCallback(() => {
+      const tick = () => setNow(Date.now());
+      tick();
+      const timer = setInterval(tick, 60_000);
+      return () => clearInterval(timer);
+    }, []),
+  );
+
+  // The clock label follows the finger; the sky catches up when the thread is free.
+  const skyTime = now + useDeferredValue(offsetMinutes) * 60_000;
+  const objects = useMemo(() => getSkyObjects(place, new Date(skyTime)), [place, skyTime]);
+  const chart = useMemo(() => getSkyChart(place, new Date(skyTime)), [place, skyTime]);
+  const visibleObjects = useMemo(
+    () => objects.filter((object) => object.altitude > 0 && (object.kind === "deepSky" ? layers.deepSky : layers.planets)),
+    [objects, layers.deepSky, layers.planets],
+  );
+  const selectedObject = objects.find((object) => object.id === selectedId) ?? null;
+  const selectedRiseSet = useMemo(() => (selectedId ? getRiseSet(selectedId, place, new Date(skyTime)) : null), [selectedId, place, skyTime]);
+  const results = searchSky(objects, query);
 
   const translateX = useSharedValue(0);
   const translateY = useSharedValue(0);
@@ -145,12 +194,24 @@ export function StarmapScreen() {
     translateX.set(withTiming(0));
     translateY.set(withTiming(0));
     scale.set(withTiming(1));
+    refresh();
   };
 
-  const timeLabel =
-    time === 50 ? "Now" : time < 50 ? `${Math.round((50 - time) * MINUTES_PER_STEP)}m earlier` : `+${Math.round((time - 50) * MINUTES_PER_STEP)}m`;
-  const today = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(new Date());
-  const visibleObjects = SKY_OBJECTS.filter((object) => (object.kind === "planet" ? layers.planets : layers.deepSky));
+  const closeSearch = () => {
+    setSearchOpen(false);
+    setQuery("");
+  };
+
+  const openResult = (object: SkyObject | undefined) => {
+    if (!object) return;
+    closeSearch();
+    setSelectedId(object.id);
+  };
+
+  const scrubbed = new Date(now + offsetMinutes * 60_000);
+  const offsetLabel = offsetMinutes === 0 ? "Now" : `+${Math.floor(offsetMinutes / 60)}h ${offsetMinutes % 60}m`;
+  const dateLabel = DAY.format(scrubbed);
+  const placeLabel = { device: "My location", saved: "Last known location", default: "Not your location: Greenwich, UK" }[place.source];
 
   // Floating chrome sits relative to the tab bar (Figma bottoms assume an 86px tab bar zone).
   const tabBarTop = Math.max(10, insets.bottom) + 76;
@@ -169,102 +230,78 @@ export function StarmapScreen() {
                 <Stop offset="1" stopColor={colors.background} stopOpacity={0} />
               </RadialGradient>
             </Defs>
-            <Circle cx={offsetX + 210 * unit} cy={offsetY + 350 * unit} r={280 * unit} fill="url(#vignette)" />
+            <Circle cx={width / 2} cy={height * 0.41} r={width * 0.72} fill="url(#vignette)" />
           </Svg>
           <Animated.View style={[StyleSheet.absoluteFill, worldStyle]}>
-            <Svg width={width} height={height} viewBox={`0 0 ${MAP_WIDTH} ${MAP_HEIGHT}`} preserveAspectRatio="xMidYMid slice">
-              <Defs>
-                <RadialGradient id="deepSkyGlow">
-                  <Stop offset="0" stopColor={colors.secondary} stopOpacity={0.9} />
-                  <Stop offset="1" stopColor={colors.secondary} stopOpacity={0} />
-                </RadialGradient>
-              </Defs>
-              <Rect width={MAP_WIDTH} height={MAP_HEIGHT} fill="transparent" />
-              {layers.grid && (
-                <G fill="none" stroke={colors.textMuted} strokeWidth={0.55} strokeDasharray="4 5" strokeOpacity={0.18}>
-                  <Circle cx={195} cy={350} r={120} />
-                  <Circle cx={195} cy={350} r={230} />
-                  <Path d="M-60 350 H450 M195 -80 V780" />
-                  <Ellipse cx={195} cy={350} rx={270} ry={100} />
-                </G>
-              )}
-              {layers.constellations && (
-                <G fill="none" stroke={colors.tertiary} strokeWidth={0.65} strokeOpacity={0.24}>
-                  {CONSTELLATION_PATHS.map((points) => (
-                    <Polyline key={points} points={points} />
-                  ))}
-                </G>
-              )}
-              {STARS.map(([cx, cy, r, opacity], index) => (
-                <Circle key={`${cx}-${cy}-${index}`} cx={cx} cy={cy} r={r} opacity={opacity} fill={colors.textPrimary} />
-              ))}
-              {visibleObjects.map((object) => (
-                <G key={object.id} x={object.x} y={object.y}>
-                  {object.kind === "planet" ? (
-                    <>
-                      <Circle r={11} fill={colors.tertiary} opacity={0.15} />
-                      <Circle r={4.5} fill={colors.tertiary} stroke={alpha(colors.textPrimary, 0.6)} strokeWidth={0.7} />
-                    </>
-                  ) : (
-                    <>
-                      <Circle r={15} fill="url(#deepSkyGlow)" />
-                      <Circle r={4} fill={colors.secondary} />
-                      <Path d="M-7 0 H7 M0 -7 V7" fill="none" stroke={colors.secondary} strokeWidth={0.7} opacity={0.72} />
-                    </>
-                  )}
-                  <SvgText y={23} textAnchor="middle" fill={colors.textMuted} fontFamily="Inter_600SemiBold" fontSize={6} letterSpacing={0.48}>
-                    {object.shortName}
-                  </SvgText>
-                </G>
-              ))}
-            </Svg>
-            {/* Native hit targets over each object: SVG shapes this small are too fiddly to tap. */}
-            {visibleObjects.map((object) => (
-              <Tap
-                key={object.id}
-                accessibilityLabel={`Open ${object.name}`}
-                hitSlop={0}
-                style={[
-                  s.objectHit,
-                  {
-                    left: offsetX + object.x * unit - OBJECT_HIT_SIZE / 2,
-                    top: offsetY + object.y * unit - OBJECT_HIT_SIZE / 2,
-                  },
-                ]}
-                onPress={() => setSelectedObject(object)}
-              />
-            ))}
+            <SkyDrawing
+              chart={chart}
+              objects={visibleObjects}
+              showGrid={layers.grid}
+              showConstellations={layers.constellations}
+              translateX={translateX}
+              translateY={translateY}
+              scale={scale}
+              onSelect={setSelectedId}
+            />
           </Animated.View>
         </View>
       </GestureDetector>
 
       <ShellHeader title="Starmap" overlay />
 
-      <View style={[s.statusRow, { top: headerBottom + 6 }]} pointerEvents="none">
+      <View style={[s.statusRow, { top: headerBottom + 6 }]} pointerEvents="box-none">
         <View style={s.chip}>
           <Icon icon={MapPin} size={12} />
-          <AppText style={[s.chipLabel, { color: colors.textPrimary }]}>Irving, TX</AppText>
+          <AppText style={[s.chipLabel, { color: colors.textPrimary }]}>{placeLabel}</AppText>
         </View>
-        <View style={s.chip}>
-          <Icon icon={Download} size={12} color={colors.primary} />
-          <AppText style={s.chipLabel}>Available offline</AppText>
-        </View>
+        {place.source !== "device" ? (
+          <Tap style={s.chip} hitSlop={9} disabled={status === "locating"} onPress={request}>
+            <Icon icon={LocateFixed} size={12} color={colors.primary} />
+            <AppText style={[s.chipLabel, { color: colors.primary }]}>
+              {status === "locating" ? "Locating" : status === "failed" ? "No fix, try again" : "Use my location"}
+            </AppText>
+          </Tap>
+        ) : (
+          <View style={s.chip}>
+            <Icon icon={Download} size={12} color={colors.primary} />
+            <AppText style={s.chipLabel}>Available offline</AppText>
+          </View>
+        )}
       </View>
 
       {searchOpen && (
         <View style={[s.searchPanel, { top: headerBottom + 48 }]}>
-          <Icon icon={Search} size={16} color={colors.textMuted} />
-          <TextInput
-            accessibilityLabel="Search sky objects"
-            placeholder="Search the night sky"
-            placeholderTextColor={colors.textMuted}
-            autoFocus
-            returnKeyType="search"
-            style={s.searchInput}
-          />
-          <Tap style={s.searchClose} accessibilityLabel="Close search" onPress={() => setSearchOpen(false)}>
-            <Icon icon={X} size={15} color={colors.textMuted} />
-          </Tap>
+          <View style={s.searchRow}>
+            <Icon icon={Search} size={16} color={colors.textMuted} />
+            <TextInput
+              accessibilityLabel="Search sky objects"
+              placeholder="Search the night sky"
+              placeholderTextColor={colors.textMuted}
+              autoFocus
+              autoCorrect={false}
+              value={query}
+              onChangeText={setQuery}
+              onSubmitEditing={() => openResult(results[0])}
+              returnKeyType="search"
+              style={s.searchInput}
+            />
+            <Tap style={s.searchClose} hitSlop={8} accessibilityLabel="Close search" onPress={closeSearch}>
+              <Icon icon={X} size={15} color={colors.textMuted} />
+            </Tap>
+          </View>
+          {results.map((object) => (
+            <Tap key={object.id} hitSlop={0} style={s.searchResult} accessibilityLabel={`Open ${object.name}`} onPress={() => openResult(object)}>
+              <AppText style={s.searchResultName} numberOfLines={1}>
+                {object.name === object.id ? object.id : `${object.name}${object.kind === "deepSky" ? ` (${object.id})` : ""}`}
+              </AppText>
+              <AppText style={s.chipLabel}>{object.altitude > 0 ? `${object.altitude.toFixed(0)}° up` : "Below horizon"}</AppText>
+            </Tap>
+          ))}
+          {query.trim() !== "" && results.length === 0 && (
+            <View style={s.searchResult}>
+              <AppText style={s.chipLabel}>No planet or Messier object matches</AppText>
+            </View>
+          )}
         </View>
       )}
 
@@ -287,7 +324,7 @@ export function StarmapScreen() {
         <MapButton label="Toggle map layers" active={layersOpen} onPress={() => setLayersOpen((v) => !v)}>
           <Icon icon={Layers} size={19} color={layersOpen ? colors.background : colors.textMuted} />
         </MapButton>
-        <MapButton label="Search sky objects" active={searchOpen} onPress={() => setSearchOpen((v) => !v)}>
+        <MapButton label="Search sky objects" active={searchOpen} onPress={() => (searchOpen ? closeSearch() : setSearchOpen(true))}>
           <Icon icon={Search} size={19} color={searchOpen ? colors.background : colors.textMuted} />
         </MapButton>
         <MapButton label="Recenter on current location" onPress={recenter}>
@@ -303,33 +340,33 @@ export function StarmapScreen() {
       <View style={[s.scrubber, { bottom: tabBarTop + 9 }]} accessibilityLabel="Sky map time">
         <View style={s.scrubberHeading}>
           <View>
-            <SectionLabel>TONIGHT</SectionLabel>
-            <AppText style={s.scrubberTime}>{timeLabel}</AppText>
+            <SectionLabel>{skyPhase(chart.sunAltitude)}</SectionLabel>
+            <AppText style={s.scrubberTime}>{`${CLOCK.format(scrubbed)} · ${offsetLabel}`}</AppText>
           </View>
-          <View style={s.datePicker} accessibilityLabel={`Observation date ${today}`}>
+          <View style={s.datePicker} accessibilityLabel={`Observation date ${dateLabel}`}>
             <Icon icon={CalendarDays} size={14} color={colors.textMuted} />
-            <AppText style={s.dateLabel}>{today}</AppText>
+            <AppText style={s.dateLabel}>{dateLabel}</AppText>
           </View>
         </View>
         <View style={s.track}>
-          <AppText style={s.trackLabel}>6 PM</AppText>
+          <AppText style={s.trackLabel}>Now</AppText>
           <Slider
             style={s.flex}
             minimumValue={0}
-            maximumValue={100}
-            step={1}
-            value={time}
-            onValueChange={setTime}
+            maximumValue={DAY_MINUTES}
+            step={SCRUB_STEP_MINUTES}
+            value={offsetMinutes}
+            onValueChange={setOffsetMinutes}
             minimumTrackTintColor={colors.primary}
             maximumTrackTintColor={alpha(colors.textMuted, 0.3)}
             thumbTintColor={colors.primary}
-            accessibilityLabel="Time tonight"
+            accessibilityLabel="Time over the next 24 hours"
           />
-          <AppText style={s.trackLabel}>6 AM</AppText>
+          <AppText style={s.trackLabel}>+24h</AppText>
         </View>
       </View>
 
-      <ObjectSheet key={selectedObject?.id ?? "none"} object={selectedObject} onClose={() => setSelectedObject(null)} />
+      <ObjectSheet key={selectedId ?? "none"} object={selectedObject} riseSet={selectedRiseSet} onClose={() => setSelectedId(null)} />
       <PlannerSheet visible={plannerOpen} onClose={() => setPlannerOpen(false)} />
     </View>
   );
@@ -339,7 +376,6 @@ const createStyles = (c: Palette) =>
   StyleSheet.create({
     fill: { flex: 1 },
     flex: { flex: 1, minWidth: 0 },
-    objectHit: { position: "absolute", width: OBJECT_HIT_SIZE, height: OBJECT_HIT_SIZE, borderRadius: OBJECT_HIT_SIZE / 2 },
     statusRow: { position: "absolute", zIndex: 3, left: 20, flexDirection: "row", alignItems: "center", gap: 7 },
     chip: {
       minHeight: 26,
@@ -358,10 +394,6 @@ const createStyles = (c: Palette) =>
       zIndex: 6,
       left: 20,
       right: 20,
-      minHeight: 46,
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 9,
       paddingHorizontal: 12,
       borderWidth: 1,
       borderColor: c.line,
@@ -372,6 +404,17 @@ const createStyles = (c: Palette) =>
       shadowRadius: 15,
       shadowOffset: { width: 0, height: 12 },
     },
+    searchRow: { minHeight: 46, flexDirection: "row", alignItems: "center", gap: 9 },
+    searchResult: {
+      minHeight: 44,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 9,
+      borderTopWidth: 1,
+      borderTopColor: c.line,
+    },
+    searchResultName: { ...font(12), flexShrink: 1 },
     searchInput: { ...font(12), flex: 1, minHeight: 44, color: c.textPrimary },
     searchClose: { width: 28, height: 28, alignItems: "center", justifyContent: "center" },
     layersPanel: {
